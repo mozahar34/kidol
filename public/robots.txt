@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://mozahar34.github.io/kidol/sitemap.xml
