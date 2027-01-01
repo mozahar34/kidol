@@ -1,8 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Volume2, X } from 'lucide-react';
 import { ACCENTS, LANGUAGES, type UiStrings } from '../data/localization';
 import type { AccentCode, LangCode } from '../types';
-import { describeActiveVoice, hasSpeechVoice, speakText } from '../utils/audio';
+import {
+  describeActiveVoice,
+  getAudioDiagnostic,
+  hasSpeechVoice,
+  speakText,
+  subscribeAudioDiagnostic,
+  type AudioDiagnosticSnapshot,
+} from '../utils/audio';
 
 interface SettingsModalProps {
   open: boolean;
@@ -30,11 +37,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onConfirmReset,
 }) => {
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [diag, setDiag] = useState<AudioDiagnosticSnapshot>(() => getAudioDiagnostic());
+
+  useEffect(() => {
+    if (!open) return;
+    setDiag(getAudioDiagnostic());
+    const unsub = subscribeAudioDiagnostic(setDiag);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConfirmingReset(false);
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unsub();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose]);
 
   if (!open) return null;
 
   const voiceLabel = describeActiveVoice(accent);
   const realVoice = hasSpeechVoice(accent);
+  const engineLabel =
+    diag.engine === 'cache'
+      ? 'Cached Audio'
+      : diag.engine === 'fallback'
+      ? 'Browser Fallback'
+      : 'Zephyr API';
+  const engineTone =
+    diag.engine === 'cache'
+      ? 'bg-[#E5F6EF] text-[#0A4733] border-[#9AD9BE]'
+      : diag.engine === 'fallback'
+      ? 'bg-[#FFF4D6] text-[#6B3B00] border-[#F2D28B]'
+      : 'bg-white text-[#103470] border-[#B7D5FF]';
 
   return (
     <div
@@ -64,7 +101,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               setConfirmingReset(false);
               onClose();
             }}
-            className="w-10 h-10 rounded-xl bg-white border border-[#CBBBA4] inline-flex items-center justify-center cursor-pointer hover:bg-[#F8F1E6]"
+            className="w-11 h-11 rounded-xl bg-white border border-[#CBBBA4] inline-flex items-center justify-center cursor-pointer hover:bg-[#F8F1E6]"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -119,21 +156,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               );
             })}
           </div>
-          <div className="bg-[#E8F1FF] border border-[#B7D5FF] rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs font-bold text-[#103470] min-w-0 flex-1">
-              {t.voiceActiveLabel}: {voiceLabel}
-              {!realVoice && <div className="mt-1 opacity-85">{t.chimeFallbackNote}</div>}
+          <div className="bg-[#E8F1FF] border border-[#B7D5FF] rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs font-bold text-[#103470] min-w-0 flex-1">
+                {t.voiceActiveLabel}: {voiceLabel}
+                {!voiceLabel.startsWith('Zephyr') && !realVoice && (
+                  <div className="mt-1 opacity-85">{t.chimeFallbackNote}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  speakText('Hello! Welcome to KidOL English learning!', { accent, rate: 0.92, mood: 'excited' })
+                }
+                className="btn-press inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-[#265EC4] text-white font-bold text-xs cursor-pointer shrink-0"
+              >
+                <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                {t.testVoiceBtn}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                speakText('Hello! Welcome to KidOL English learning!', { accent, rate: 0.92, mood: 'excited' })
-              }
-              className="btn-press inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#265EC4] text-white font-bold text-xs cursor-pointer shrink-0"
-            >
-              <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-              {t.testVoiceBtn}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#B7D5FF]/70 text-[11px] font-bold text-[#103470]">
+              <span
+                data-testid="voice-engine-badge"
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-lg border ${engineTone}`}
+              >
+                {engineLabel}
+              </span>
+              {diag.cachedCount > 0 && (
+                <span className="opacity-75 tabular-nums">{diag.cachedCount} cached</span>
+              )}
+              {diag.engine === 'fallback' && diag.lastError && (
+                <span
+                  data-testid="voice-fallback-reason"
+                  className="text-[#8E2A1B] font-semibold"
+                >
+                  ({diag.lastError})
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -178,7 +238,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmingReset(false)}
-                className="px-4 py-2 rounded-xl bg-white border border-[#CBBBA4] text-[#242124] font-bold text-xs cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white border border-[#CBBBA4] text-[#242124] font-bold text-xs cursor-pointer"
               >
                 {t.cancelBtn}
               </button>
@@ -188,7 +248,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   setConfirmingReset(false);
                   onConfirmReset();
                 }}
-                className="px-4 py-2 rounded-xl bg-[#C63F2C] text-white font-bold text-xs cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#C63F2C] text-white font-bold text-xs cursor-pointer"
               >
                 {t.confirmResetBtn}
               </button>

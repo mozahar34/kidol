@@ -40,21 +40,17 @@ const audioAi = process.env.GEMINI_API_KEY
 
 type VoiceEmotion = 'auto' | 'story' | 'excited' | 'silly' | 'curious' | 'gentle' | 'word' | 'celebrate';
 
+const BASE_VOICE_PERSONA =
+  'Same warm, loving, joyful KidOL children storyteller speaking clearly with a gentle smile, rich natural emotion, and consistent smooth vocal timbre';
+
 const EMOTION_STYLES: Record<Exclude<VoiceEmotion, 'auto'>, string> = {
-  story:
-    "Warm, expressive children's storybook narrator smiling gently with magical wonder, lively pacing, and friendly character warmth",
-  excited:
-    'Joyful, bright, energetic children teacher speaking with genuine excitement and happy upward inflection',
-  silly:
-    'Playful, cheeky, giggly children storyteller voice with lively bouncy timing and cheerful amusement',
-  curious:
-    'Warm, intrigued, mysterious yet gentle children storyteller voice with playful wonder and rising curiosity',
-  gentle:
-    'Soft, tender, soothing, cozy bedtime storyteller voice speaking smoothly, calmly, and lovingly',
-  word:
-    'Clear, bright, smiling, friendly children teacher pronouncing warmly with gentle enthusiasm',
-  celebrate:
-    'Super joyful, proud, sparkling celebratory voice cheering warmly for a child who got the right answer',
+  story: `${BASE_VOICE_PERSONA}; magical storybook narration with lively pacing, expressive intonation, and cozy wonder`,
+  excited: `${BASE_VOICE_PERSONA}; bright, cheerful, enthusiastic tone with happy sparkling energy and upbeat inflection`,
+  silly: `${BASE_VOICE_PERSONA}; playful, giggly, lighthearted amusement with bouncy cheerful rhythm`,
+  curious: `${BASE_VOICE_PERSONA}; intrigued, gentle sense of wonder with softly rising curiosity`,
+  gentle: `${BASE_VOICE_PERSONA}; soft, tender, soothing, calm bedtime warmth`,
+  word: `${BASE_VOICE_PERSONA}; crisp, smiling, encouraging pronunciation for young learners with friendly warmth`,
+  celebrate: `${BASE_VOICE_PERSONA}; proud, beaming, celebratory warmth cheering happily for a child`,
 };
 
 // ONE unified beloved KidOL voice across all words, sentences, and stories —
@@ -169,6 +165,7 @@ app.use(express.json({ limit: '64kb' }));
 const ALLOWED_API_ORIGINS = new Set([
   'https://mozahar34.github.io',
   'http://localhost:3000',
+  'http://127.0.0.1:3000',
 ]);
 
 app.use('/api', (req, res, next) => {
@@ -269,7 +266,8 @@ app.post('/api/feedback/:id/helpful', (req, res) => {
 
 // Lightweight wake-up & health check endpoint (no Gemini quota used)
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, ttsConfigured: Boolean(audioAi) });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, ttsConfigured: Boolean(audioAi), voice: UNIFIED_VOICE });
 });
 
 // Expressive Voice TTS endpoint with generous timeout and fast-recovery cooldown
@@ -279,15 +277,21 @@ app.post('/api/tts', async (req, res) => {
     return;
   }
 
-  const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  const rawText = typeof req.body?.text === 'string' ? req.body.text.replace(/\s+/g, ' ').trim() : '';
   const rawAccent = req.body?.accent === 'en-GB' ? 'en-GB' : 'en-US';
   const rawEmotion = (req.body?.emotion || 'auto') as VoiceEmotion;
   const rawRate = Number(req.body?.rate);
-  const slowNote =
-    !Number.isNaN(rawRate) && rawRate <= 0.72
-      ? ', speaking slowly and very clearly for young learners'
+  const rateBucket =
+    !Number.isNaN(rawRate) && rawRate <= 0.85
+      ? 'slow'
       : !Number.isNaN(rawRate) && rawRate >= 1.2
-      ? ', speaking briskly and playfully like a fun tongue twister challenge'
+      ? 'fast'
+      : 'norm';
+  const slowNote =
+    rateBucket === 'slow'
+      ? ', speaking noticeably slowly and very clearly syllable by syllable for young learners while keeping warm emotion'
+      : rateBucket === 'fast'
+      ? ', speaking briskly and playfully like a fun tongue twister challenge while staying clear'
       : '';
 
   if (!rawText || rawText.length > 950) {
@@ -300,23 +304,29 @@ app.post('/api/tts', async (req, res) => {
       ? rawEmotion
       : detectAutoEmotion(rawText);
 
-  const cacheKey = `${rawAccent}|${resolvedEmotion}|${slowNote}|${rawText}`;
+  const cacheKey = `${rawAccent}|${resolvedEmotion}|${rateBucket}|${rawText}`;
   const cached = ttsCache.get(cacheKey);
   if (cached) {
     // Refresh insertion order for simple LRU retention of popular words/beats
     ttsCache.delete(cacheKey);
     ttsCache.set(cacheKey, cached);
-    res.json({ ...cached, emotion: resolvedEmotion, cached: true });
+    res.json({
+      ...cached,
+      emotion: resolvedEmotion,
+      voice: UNIFIED_VOICE,
+      rateBucket,
+      cached: true,
+    });
     return;
   }
 
-  // Fast-fail cleanly when free-tier quota is cooling down so browser voice plays instantly with no console error
+  // Fast-fail cleanly when free-tier quota is cooling down so browser fallback knows the reason
   if (Date.now() < ttsCooldownUntil) {
     res.status(200).json({ fallback: true, reason: 'cooldown' });
     return;
   }
 
-  try {
+  const synthesizeOnce = async () => {
     const style = `${EMOTION_STYLES[resolvedEmotion]}${slowNote}`;
     const voice = EMOTION_VOICES[resolvedEmotion];
 
@@ -351,11 +361,25 @@ app.post('/api/tts', async (req, res) => {
       ttsTimer = setTimeout(() => reject(new Error('TTS_TIMEOUT')), 18000);
     });
 
-    let interaction;
     try {
-      interaction = await Promise.race([ttsPromise, timeoutPromise]);
+      return await Promise.race([ttsPromise, timeoutPromise]);
     } finally {
       if (ttsTimer) clearTimeout(ttsTimer);
+    }
+  };
+
+  try {
+    let interaction;
+    try {
+      interaction = await synthesizeOnce();
+    } catch (firstErr) {
+      const firstMsg = firstErr instanceof Error ? firstErr.message : '';
+      // Retry once on transient upstream glitch (never double-hit quota/timeout)
+      if (/429|rate limit|quota|TTS_TIMEOUT/i.test(firstMsg)) {
+        throw firstErr;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      interaction = await synthesizeOnce();
     }
 
     const audioData = interaction.output_audio?.data;
@@ -372,20 +396,27 @@ app.post('/api/tts', async (req, res) => {
     }
     ttsCache.set(cacheKey, { audioBase64: audioData, mimeType });
 
-    res.json({ audioBase64: audioData, mimeType, emotion: resolvedEmotion, cached: false });
+    res.json({
+      audioBase64: audioData,
+      mimeType,
+      emotion: resolvedEmotion,
+      voice: UNIFIED_VOICE,
+      rateBucket,
+      cached: false,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'TTS generation failed';
     if (/429|rate limit|quota/i.test(message)) {
-      ttsCooldownUntil = Date.now() + 60 * 1000;
+      ttsCooldownUntil = Date.now() + 15 * 1000;
       res.status(429).json({ error: 'quota_exceeded', fallback: true });
       return;
     }
     if (/TTS_TIMEOUT/i.test(message)) {
-      ttsCooldownUntil = Date.now() + 30 * 1000;
+      ttsCooldownUntil = Date.now() + 6 * 1000;
       res.status(503).json({ error: 'tts_timeout', fallback: true });
       return;
     }
-    ttsCooldownUntil = Date.now() + 30 * 1000;
+    ttsCooldownUntil = Date.now() + 6 * 1000;
     console.error('[api/tts] error:', message);
     res.status(502).json({ error: 'tts_unavailable', fallback: true });
   }

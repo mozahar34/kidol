@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { MessageSquareHeart, Send, ThumbsUp } from 'lucide-react';
-import type { UiStrings } from '../data/localization';
-import type { FeedbackCategory, ParentFeedbackItem } from '../types';
+import { AGE_GROUP_COPY, type UiStrings } from '../data/localization';
+import type { FeedbackCategory, LangCode, ParentFeedbackItem } from '../types';
 import { apiUrl } from '../utils/apiBase';
 
 interface ParentFeedbackSectionProps {
   t: UiStrings;
+  lang: LangCode;
 }
 
 const HELPFUL_STORAGE_KEY = 'kidol_helpful_feedback_ids_v1';
@@ -69,7 +70,7 @@ function formatRelativeDate(iso: string): string {
   }
 }
 
-export const ParentFeedbackSection: React.FC<ParentFeedbackSectionProps> = ({ t }) => {
+export const ParentFeedbackSection: React.FC<ParentFeedbackSectionProps> = ({ t, lang }) => {
   const [items, setItems] = useState<ParentFeedbackItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterCat, setFilterCat] = useState<'all' | FeedbackCategory>('all');
@@ -269,13 +270,21 @@ export const ParentFeedbackSection: React.FC<ParentFeedbackSectionProps> = ({ t 
   const levelBadgeLabel = (lvl: ParentFeedbackItem['level']): string => {
     switch (lvl) {
       case 'beginner':
-        return 'Beginner';
+        return `${AGE_GROUP_COPY.ages_3_4[lang].title} — ${AGE_GROUP_COPY.ages_3_4[lang].rangeLabel}`;
       case 'advanced':
-        return 'Advanced';
+        return `${AGE_GROUP_COPY.ages_5_7[lang].title} — ${AGE_GROUP_COPY.ages_5_7[lang].rangeLabel}`;
       case 'master':
-        return 'Master';
+        return `${AGE_GROUP_COPY.ages_8_10[lang].title} — ${AGE_GROUP_COPY.ages_8_10[lang].rangeLabel}`;
       default:
         return t.feedbackLevelAll;
+    }
+  };
+
+  const focusFeedbackForm = () => {
+    const input = document.getElementById('fb-parent-name') as HTMLInputElement | null;
+    if (input) {
+      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => input.focus(), 220);
     }
   };
 
@@ -367,9 +376,15 @@ export const ParentFeedbackSection: React.FC<ParentFeedbackSectionProps> = ({ t 
                   className="w-full min-h-[44px] px-3 py-2 rounded-xl border-2 border-[#E6DAC8] bg-[#FFFBF5] text-sm font-semibold text-[#242124] focus:outline-none focus:border-[#265EC4]"
                 >
                   <option value="all">{t.feedbackLevelAll}</option>
-                  <option value="beginner">Beginner</option>
-                  <option value="advanced">Advanced</option>
-                  <option value="master">Master</option>
+                  <option value="beginner">
+                    {AGE_GROUP_COPY.ages_3_4[lang].title} — {AGE_GROUP_COPY.ages_3_4[lang].rangeLabel}
+                  </option>
+                  <option value="advanced">
+                    {AGE_GROUP_COPY.ages_5_7[lang].title} — {AGE_GROUP_COPY.ages_5_7[lang].rangeLabel}
+                  </option>
+                  <option value="master">
+                    {AGE_GROUP_COPY.ages_8_10[lang].title} — {AGE_GROUP_COPY.ages_8_10[lang].rangeLabel}
+                  </option>
                 </select>
               </div>
             </div>
@@ -427,7 +442,7 @@ export const ParentFeedbackSection: React.FC<ParentFeedbackSectionProps> = ({ t 
                     type="button"
                     aria-pressed={active}
                     onClick={() => setFilterCat(tab.id)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
                       active
                         ? 'bg-[#242124] text-white border-[#242124]'
                         : 'bg-white text-[#534C52] border-[#E6DAC8] hover:border-[#CBBBA4]'
@@ -440,16 +455,24 @@ export const ParentFeedbackSection: React.FC<ParentFeedbackSectionProps> = ({ t 
             </div>
 
             {loading ? (
-              <div className="bg-white border border-[#E6DAC8] rounded-[24px] p-8 text-center text-sm text-[#6B6369]">
+              <div className="bg-white border border-[#E6DAC8] rounded-[24px] p-6 text-center text-sm text-[#6B6369]">
                 Loading...
               </div>
             ) : filteredItems.length === 0 ? (
-              <div className="bg-white border-2 border-dashed border-[#CBBBA4] rounded-[26px] p-8 text-center space-y-2">
-                <MessageSquareHeart className="w-8 h-8 mx-auto text-[#147A58]" aria-hidden="true" />
+              <div className="bg-white border-2 border-dashed border-[#CBBBA4] rounded-[24px] px-6 py-6 text-center space-y-2.5 flex flex-col items-center">
+                <MessageSquareHeart className="w-7 h-7 text-[#147A58]" aria-hidden="true" />
                 <h3 className="font-display font-bold text-lg text-[#242124] m-0">
                   {t.feedbackEmptyTitle}
                 </h3>
-                <p className="text-sm text-[#534C52] m-0">{t.feedbackEmptyBody}</p>
+                <p className="text-sm text-[#534C52] max-w-md m-0">{t.feedbackEmptyBody}</p>
+                <button
+                  type="button"
+                  onClick={focusFeedbackForm}
+                  className="btn-press mt-1 inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 py-2 rounded-xl bg-[#E5F6EF] border border-[#9AD9BE] text-[#0A4733] text-xs font-extrabold cursor-pointer hover:bg-[#D4F0E4]"
+                >
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                  {t.feedbackSubmitBtn}
+                </button>
               </div>
             ) : (
               <div className="space-y-3">
@@ -490,7 +513,7 @@ export const ParentFeedbackSection: React.FC<ParentFeedbackSectionProps> = ({ t 
                           type="button"
                           onClick={() => handleHelpful(item.id)}
                           disabled={liked}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-bold transition-colors ${
+                          className={`inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors ${
                             liked
                               ? 'bg-[#E5F6EF] border-[#9AD9BE] text-[#0A4733] cursor-default'
                               : 'bg-[#FFFBF5] border-[#E6DAC8] text-[#534C52] hover:border-[#147A58] hover:text-[#147A58] cursor-pointer'

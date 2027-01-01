@@ -5,8 +5,10 @@ import {
   ChevronRight,
   Clock,
   Play,
+  Search,
   Square,
   Volume2,
+  X,
 } from 'lucide-react';
 import { ArtIcon } from '../assets/svgArt';
 import { isFullSceneImage, WATERCOLOR_BY_ART_ID } from '../assets/watercolor';
@@ -42,17 +44,31 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
   const [activeWordIdx, setActiveWordIdx] = useState(-1);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
+  const [voiceSpeed, setVoiceSpeed] = useState<'normal' | 'slow'>('normal');
+  const [searchQuery, setSearchQuery] = useState('');
   const [lightboxSubject, setLightboxSubject] = useState<LightboxSubject | null>(null);
   const autoRef = useRef(false);
+  const autoNextTimerRef = useRef<number | null>(null);
+  const activeRate = voiceSpeed === 'slow' ? 0.8 : 0.92;
+
+  const clearAutoTimer = () => {
+    if (autoNextTimerRef.current !== null) {
+      window.clearTimeout(autoNextTimerRef.current);
+      autoNextTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     autoRef.current = false;
+    clearAutoTimer();
     setIsAutoPlaying(false);
     setActiveWordIdx(-1);
     setIsSpeaking(false);
+    setSearchQuery('');
     stopSpeaking();
     return () => {
       autoRef.current = false;
+      clearAutoTimer();
       stopSpeaking();
     };
   }, [ageGroup]);
@@ -83,7 +99,9 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
         if (continueAuto && autoRef.current) {
           const next = idx + 1;
           if (next < entries.length) {
-            window.setTimeout(() => {
+            clearAutoTimer();
+            autoNextTimerRef.current = window.setTimeout(() => {
+              autoNextTimerRef.current = null;
               if (autoRef.current) playEntry(next, rate, true);
             }, 450);
           } else {
@@ -98,6 +116,7 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
   const handleToggleAutoPlay = () => {
     if (isAutoPlaying) {
       autoRef.current = false;
+      clearAutoTimer();
       setIsAutoPlaying(false);
       stopSpeaking();
       setIsSpeaking(false);
@@ -105,19 +124,20 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
     } else {
       autoRef.current = true;
       setIsAutoPlaying(true);
-      playEntry(selectedIdx, 0.9, true);
+      playEntry(selectedIdx, activeRate, true);
     }
   };
 
   const handleSpeakSingleWord = (word: string, idx: number) => {
     autoRef.current = false;
+    clearAutoTimer();
     setIsAutoPlaying(false);
     setActiveWordIdx(idx);
     setIsSpeaking(true);
     const clean = word.replace(/^[^A-Za-z]+|[^A-Za-z-]+$/g, '');
     speakText(clean || word, {
       accent,
-      rate: 0.85,
+      rate: voiceSpeed === 'slow' ? 0.8 : 0.88,
       mood: 'word',
       onEnd: () => {
         setIsSpeaking(false);
@@ -125,6 +145,24 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
       },
     });
   };
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredEntries = entries
+    .map((entry, idx) => ({ entry, idx }))
+    .filter(({ entry }) => {
+      if (!normalizedQuery) return true;
+      return (
+        entry.letter.toLowerCase() === normalizedQuery ||
+        entry.headlineWord.toLowerCase().includes(normalizedQuery) ||
+        entry.sentence.toLowerCase().includes(normalizedQuery) ||
+        entry.phonics.toLowerCase().includes(normalizedQuery) ||
+        entry.words.some(
+          (w) =>
+            w.word.toLowerCase().includes(normalizedQuery) ||
+            w.sentence.toLowerCase().includes(normalizedQuery)
+        )
+      );
+    });
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 md:px-8 py-8 md:py-10 space-y-7">
@@ -141,30 +179,65 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
         </div>
       </div>
 
-      {/* Age Switcher + Auto Play */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Age Switcher + Voice Speed + Auto Play */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <AgeSwitcher ageGroup={ageGroup} lang={lang} onChange={onChangeAge} compact />
-        <button
-          type="button"
-          onClick={handleToggleAutoPlay}
-          className={`btn-press inline-flex items-center gap-2 min-h-[44px] px-5 py-2 rounded-2xl font-bold text-sm cursor-pointer ${
-            isAutoPlaying
-              ? 'bg-[#C63F2C] text-white shadow-[0_3px_0_#962D1E]'
-              : 'bg-white border-2 border-[#CBBBA4] text-[#242124] hover:bg-[#F8F1E6]'
-          }`}
-        >
-          {isAutoPlaying ? (
-            <>
-              <Square className="w-4 h-4 fill-current" aria-hidden="true" />
-              {t.stopBtn}
-            </>
-          ) : (
-            <>
-              <Play className="w-4 h-4 text-[#147A58]" aria-hidden="true" />
-              {t.playAllBtn}
-            </>
-          )}
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            role="group"
+            aria-label="Voice speed"
+            className="inline-flex items-center rounded-2xl border-2 border-[#CBBBA4] bg-white p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={voiceSpeed === 'normal'}
+              onClick={() => setVoiceSpeed('normal')}
+              className={`min-h-[44px] px-3.5 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
+                voiceSpeed === 'normal'
+                  ? 'bg-[#265EC4] text-white'
+                  : 'text-[#534C52] hover:text-[#242124]'
+              }`}
+            >
+              {t.speedNormal}
+            </button>
+            <button
+              type="button"
+              aria-pressed={voiceSpeed === 'slow'}
+              onClick={() => setVoiceSpeed('slow')}
+              className={`inline-flex items-center gap-1 min-h-[44px] px-3.5 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
+                voiceSpeed === 'slow'
+                  ? 'bg-[#265EC4] text-white'
+                  : 'text-[#534C52] hover:text-[#242124]'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+              {t.speedSlow}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleAutoPlay}
+            className={`btn-press inline-flex items-center gap-2 min-h-[44px] px-5 py-2 rounded-2xl font-bold text-sm cursor-pointer ${
+              isAutoPlaying
+                ? 'bg-[#C63F2C] text-white shadow-[0_3px_0_#962D1E]'
+                : 'bg-white border-2 border-[#CBBBA4] text-[#242124] hover:bg-[#F8F1E6]'
+            }`}
+          >
+            {isAutoPlaying ? (
+              <>
+                <Square className="w-4 h-4 fill-current" aria-hidden="true" />
+                {t.stopBtn}
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4 text-[#147A58]" aria-hidden="true" />
+                {t.playAllBtn}
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Featured Interactive A–Z Stage */}
@@ -266,7 +339,7 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={() => playEntry(selectedIdx, 0.92, false)}
+              onClick={() => playEntry(selectedIdx, activeRate, false)}
               className={`btn-press inline-flex items-center gap-2 min-h-[52px] px-6 py-3 rounded-2xl text-white font-extrabold text-base cursor-pointer ${
                 isSpeaking ? 'speaking-pulse' : ''
               }`}
@@ -277,15 +350,6 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
             >
               <Volume2 className="w-5 h-5" aria-hidden="true" />
               {isSpeaking ? t.listeningNow : t.listenFullSentence}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => playEntry(selectedIdx, 0.65, false)}
-              className="btn-press inline-flex items-center gap-2 min-h-[52px] px-5 py-3 rounded-2xl bg-white border-2 border-[#CBBBA4] text-[#242124] font-bold cursor-pointer hover:bg-[#F8F1E6]"
-            >
-              <Clock className="w-4 h-4 text-[#265EC4]" aria-hidden="true" />
-              {t.listenSlow}
             </button>
 
             <div className="flex items-center gap-2 ml-auto">
@@ -421,11 +485,11 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
                       onMarkHeard(`${ageGroup}:${current.letter}`);
                       speakText(`${card.word}. ${card.sentence}`, {
                         accent,
-                        rate: 0.9,
+                        rate: activeRate,
                         mood: 'word',
                       });
                     }}
-                    className="btn-press mt-auto inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 rounded-xl text-white font-bold text-sm cursor-pointer"
+                    className="btn-press mt-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl text-white font-bold text-sm cursor-pointer"
                     style={{ backgroundColor: cardAc.main, boxShadow: `0 3px 0 ${cardAc.lip}` }}
                   >
                     <Volume2 className="w-4 h-4" aria-hidden="true" />
@@ -438,63 +502,102 @@ export const AzStudioPage: React.FC<AzStudioPageProps> = ({
         </section>
       )}
 
-      {/* Colorful A to Z Tile Grid */}
-      <section aria-label="Alphabet grid">
-        <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-9 lg:grid-cols-13 gap-2.5">
-          {entries.map((entry, idx) => {
-            const tileAc = getAccent(entry.accentIndex);
-            const selected = idx === selectedIdx;
-            const heard = heardAzKeys.includes(`${ageGroup}:${entry.letter}`);
-            return (
+      {/* Search + Colorful A to Z Tile Grid */}
+      <section aria-label="Alphabet grid" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[240px] max-w-md">
+            <Search
+              className="w-4 h-4 text-[#6B6369] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              role="searchbox"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t.searchAzPlaceholder}
+              aria-label={t.searchAzPlaceholder}
+              className="w-full min-h-[44px] pl-10 pr-11 py-2 rounded-2xl border-2 border-[#E6DAC8] bg-white text-sm font-semibold text-[#242124] focus:outline-none focus:border-[#265EC4]"
+            />
+            {searchQuery && (
               <button
-                key={entry.letter}
                 type="button"
-                aria-label={`Letter ${entry.letter} — ${entry.headlineWord}`}
-                aria-pressed={selected}
-                onClick={() => {
-                  setSelectedIdx(idx);
-                  setActiveWordIdx(-1);
-                  playEntry(idx, 0.92, false);
-                }}
-                style={
-                  selected
-                    ? {
-                        backgroundColor: tileAc.main,
-                        borderColor: tileAc.main,
-                        boxShadow: `0 4px 0 ${tileAc.lip}`,
-                      }
-                    : { borderColor: heard ? tileAc.main : '#E6DAC8' }
-                }
-                className={`btn-press relative flex flex-col items-center justify-center rounded-2xl border-2 py-3 px-1 cursor-pointer min-h-[72px] ${
-                  selected ? 'text-white' : 'bg-white text-[#242124] hover:bg-[#FFFBF5]'
-                }`}
+                onClick={() => setSearchQuery('')}
+                aria-label={t.clearBtn}
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 inline-flex items-center justify-center rounded-xl text-[#534C52] hover:text-[#242124] cursor-pointer"
               >
-                <span className="font-en-display font-bold text-2xl leading-none">
-                  {entry.letter}
-                </span>
-                <span
-                  className={`text-[11px] font-bold mt-1 truncate max-w-full px-1 ${
-                    selected ? 'text-white/90' : 'text-[#6B6369]'
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {normalizedQuery && (
+            <span className="text-xs font-bold text-[#534C52] tabular-nums">
+              {filteredEntries.length} / 26
+            </span>
+          )}
+        </div>
+
+        {filteredEntries.length === 0 ? (
+          <div className="bg-white border-2 border-dashed border-[#CBBBA4] rounded-2xl p-6 text-center text-sm font-bold text-[#534C52]">
+            {t.noSearchResults}
+          </div>
+        ) : (
+          <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-9 lg:grid-cols-13 gap-2.5">
+            {filteredEntries.map(({ entry, idx }) => {
+              const tileAc = getAccent(entry.accentIndex);
+              const selected = idx === selectedIdx;
+              const heard = heardAzKeys.includes(`${ageGroup}:${entry.letter}`);
+              return (
+                <button
+                  key={entry.letter}
+                  type="button"
+                  aria-label={`Letter ${entry.letter} — ${entry.headlineWord}`}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setSelectedIdx(idx);
+                    setActiveWordIdx(-1);
+                    playEntry(idx, activeRate, false);
+                  }}
+                  style={
+                    selected
+                      ? {
+                          backgroundColor: tileAc.main,
+                          borderColor: tileAc.main,
+                          boxShadow: `0 4px 0 ${tileAc.lip}`,
+                        }
+                      : { borderColor: heard ? tileAc.main : '#E6DAC8' }
+                  }
+                  className={`btn-press relative flex flex-col items-center justify-center rounded-2xl border-2 py-3 px-1 cursor-pointer min-h-[72px] ${
+                    selected ? 'text-white' : 'bg-white text-[#242124] hover:bg-[#FFFBF5]'
                   }`}
                 >
-                  {entry.headlineWord}
-                </span>
-                {heard && !selected && (
-                  <CheckCircle2
-                    className="w-3.5 h-3.5 text-[#147A58] absolute top-1.5 right-1.5"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
+                  <span className="font-en-display font-bold text-2xl leading-none">
+                    {entry.letter}
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold mt-1 truncate max-w-full px-1 ${
+                      selected ? 'text-white/90' : 'text-[#6B6369]'
+                    }`}
+                  >
+                    {entry.headlineWord}
+                  </span>
+                  {heard && !selected && (
+                    <CheckCircle2
+                      className="w-3.5 h-3.5 text-[#147A58] absolute top-1.5 right-1.5"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <ImageLightboxModal
         subject={lightboxSubject}
         onClose={() => setLightboxSubject(null)}
-        onListen={(text) => speakText(text, { accent, rate: 0.9, mood: 'word' })}
+        onListen={(text) => speakText(text, { accent, rate: activeRate, mood: 'word' })}
       />
     </div>
   );

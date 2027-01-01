@@ -2,41 +2,118 @@ import type { AccentCode, VoiceMood } from '../types';
 import { API_BASE_URL, apiUrl } from './apiBase';
 import { buildStorySpeechBeats } from './storySpeech';
 
+export type AudioEngineKind = 'idle' | 'zephyr' | 'cache' | 'fallback';
+
+export interface AudioDiagnosticSnapshot {
+  engine: AudioEngineKind;
+  voice: string;
+  lastError: string | null;
+  updatedAt: number;
+  cachedCount: number;
+}
+
+type RateBucket = 'slow' | 'norm' | 'fast';
+
+interface CachedAudioClip {
+  blobUrl: string;
+  arrayBuffer: ArrayBuffer;
+  rateBucket: RateBucket;
+  baseRate: number;
+}
+
 let sharedCtx: AudioContext | null = null;
 let fallbackTimer: number | null = null;
 let fallbackTimeout: number | null = null;
 let speakDelayTimer: number | null = null;
+let speakTimeoutId: number | null = null;
 let resumeTimer: number | null = null;
 let bufferHighlightTimer: number | null = null;
 let activeAudio: HTMLAudioElement | null = null;
 let activeBufferSource: AudioBufferSourceNode | null = null;
 let activeAbort: AbortController | null = null;
 let activeRunId = 0;
+const storyPrefetchControllers = new Set<AbortController>();
 
-interface CachedAudioClip {
-  blobUrl: string;
-  arrayBuffer: ArrayBuffer;
-}
-
-// Pause hitting /api/tts briefly on transient errors (longer only when endpoint doesn't exist)
+// Pause hitting /api/tts briefly only on transient failures (longer only when endpoint truly missing)
 let serverTtsPausedUntil = 0;
 let warmUpStarted = false;
 const clientAudioCache = new Map<string, CachedAudioClip>();
 const MAX_CLIENT_CACHE = 250;
 
+let lastDiagnostic: AudioDiagnosticSnapshot = {
+  engine: 'idle',
+  voice: 'Zephyr',
+  lastError: null,
+  updatedAt: 0,
+  cachedCount: 0,
+};
+const diagnosticListeners = new Set<(snap: AudioDiagnosticSnapshot) => void>();
+
+function emitDiagnostic(engine: AudioEngineKind, lastError: string | null = null): void {
+  lastDiagnostic = {
+    engine,
+    voice: engine === 'fallback' ? 'Browser Fallback' : 'Zephyr',
+    lastError: engine === 'fallback' ? lastError : null,
+    updatedAt: Date.now(),
+    cachedCount: clientAudioCache.size,
+  };
+  diagnosticListeners.forEach((listener) => {
+    try {
+      listener(lastDiagnostic);
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
+
+export function getAudioDiagnostic(): AudioDiagnosticSnapshot {
+  return { ...lastDiagnostic, cachedCount: clientAudioCache.size };
+}
+
+export function subscribeAudioDiagnostic(
+  listener: (snap: AudioDiagnosticSnapshot) => void
+): () => void {
+  diagnosticListeners.add(listener);
+  return () => {
+    diagnosticListeners.delete(listener);
+  };
+}
+
+function getRateBucket(rate: number): RateBucket {
+  return rate <= 0.85 ? 'slow' : rate >= 1.2 ? 'fast' : 'norm';
+}
+
+function getBucketBaseRate(bucket: RateBucket): number {
+  if (bucket === 'slow') return 0.8;
+  if (bucket === 'fast') return 1.3;
+  return 1.0;
+}
+
+function normalizeSpeechText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 // Silently wake external hosted voice servers (e.g. Render free tier) before the first click
-function warmUpVoiceServer(): void {
-  if (warmUpStarted || typeof window === 'undefined' || typeof fetch !== 'function') return;
+function warmUpVoiceServer(force = false): void {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return;
   if (!API_BASE_URL) return;
+  if (warmUpStarted && !force) return;
   warmUpStarted = true;
   fetch(apiUrl('/api/health'), { method: 'GET' }).catch(() => {
-    // ignore wake-up errors; actual TTS calls handle fallback cleanly
+    // ignore wake-up errors; actual TTS calls retry with backoff
   });
 }
 
 warmUpVoiceServer();
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      warmUpVoiceServer(true);
+    }
+  });
+}
 
-// Pre-warm device voices on load so first click speaks instantly with the best voice
+// Pre-warm device voices on load so emergency fallback speaks clearly if completely offline
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   try {
     window.speechSynthesis.getVoices();
@@ -166,7 +243,7 @@ export function pickBestEnglishVoice(accent: AccentCode = 'en-US'): SpeechSynthe
       if (lang === target) score += 100;
       if (name.includes('natural') || name.includes('neural') || name.includes('enhanced')) score += 40;
       if (name.includes('google')) score += 30;
-      if (/samantha|daniel|serena|karen|moira|aria|jenny|ava|oliver/.test(name)) score += 25;
+      if (/samantha|aria|jenny|sonia|libby|ava|serena|karen|moira|google us english|google uk english female/.test(name)) score += 28;
       if (v.localService) score += 10;
       return { voice: v, score };
     })
@@ -180,13 +257,41 @@ export function hasSpeechVoice(accent: AccentCode = 'en-US'): boolean {
 }
 
 export function describeActiveVoice(accent: AccentCode = 'en-US'): string {
+  const isCoolingDown = Date.now() < serverTtsPausedUntil;
+  if (!isCoolingDown) {
+    return `Zephyr · Expressive KidOL Voice (${accent})`;
+  }
   const best = pickBestEnglishVoice(accent);
   if (best) return `${best.name} (${best.lang})`;
   return `Clear Voice + Gentle Chime (${accent})`;
 }
 
+function clearFallbackTimers(): void {
+  if (fallbackTimer !== null) {
+    window.clearInterval(fallbackTimer);
+    fallbackTimer = null;
+  }
+  if (fallbackTimeout !== null) {
+    window.clearTimeout(fallbackTimeout);
+    fallbackTimeout = null;
+  }
+  if (speakDelayTimer !== null) {
+    window.clearTimeout(speakDelayTimer);
+    speakDelayTimer = null;
+  }
+  if (resumeTimer !== null) {
+    window.clearInterval(resumeTimer);
+    resumeTimer = null;
+  }
+}
+
 export function stopSpeaking(): void {
   activeRunId += 1;
+
+  if (speakTimeoutId !== null) {
+    window.clearTimeout(speakTimeoutId);
+    speakTimeoutId = null;
+  }
 
   if (activeAbort) {
     try {
@@ -196,6 +301,15 @@ export function stopSpeaking(): void {
     }
     activeAbort = null;
   }
+
+  storyPrefetchControllers.forEach((ctrl) => {
+    try {
+      ctrl.abort();
+    } catch {
+      // ignore
+    }
+  });
+  storyPrefetchControllers.clear();
 
   if (activeBufferSource) {
     try {
@@ -223,25 +337,7 @@ export function stopSpeaking(): void {
     activeAudio = null;
   }
 
-  if (fallbackTimer !== null) {
-    window.clearInterval(fallbackTimer);
-    fallbackTimer = null;
-  }
-
-  if (fallbackTimeout !== null) {
-    window.clearTimeout(fallbackTimeout);
-    fallbackTimeout = null;
-  }
-
-  if (speakDelayTimer !== null) {
-    window.clearTimeout(speakDelayTimer);
-    speakDelayTimer = null;
-  }
-
-  if (resumeTimer !== null) {
-    window.clearInterval(resumeTimer);
-    resumeTimer = null;
-  }
+  clearFallbackTimers();
 
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
@@ -284,33 +380,17 @@ function getMoodProsody(mood: VoiceMood = 'auto', baseRate: number, basePitch: n
 function speakWithBrowserFallback(
   text: string,
   runId: number,
-  opts: SpeakOptions
+  opts: SpeakOptions,
+  reason: string
 ): boolean {
   const { accent = 'en-US', rate = 0.92, pitch = 1.04, mood = 'auto', onWordIndex, onEnd } = opts;
   if (runId !== activeRunId) return false;
 
+  emitDiagnostic('fallback', reason);
+
   const prosody = getMoodProsody(mood, rate, pitch);
   const words = text.trim().split(/\s+/).filter(Boolean);
   const estMs = Math.round(420 / Math.max(0.55, prosody.rate));
-
-  const clearTimers = () => {
-    if (fallbackTimer !== null) {
-      window.clearInterval(fallbackTimer);
-      fallbackTimer = null;
-    }
-    if (fallbackTimeout !== null) {
-      window.clearTimeout(fallbackTimeout);
-      fallbackTimeout = null;
-    }
-    if (speakDelayTimer !== null) {
-      window.clearTimeout(speakDelayTimer);
-      speakDelayTimer = null;
-    }
-    if (resumeTimer !== null) {
-      window.clearInterval(resumeTimer);
-      resumeTimer = null;
-    }
-  };
 
   const startTimerHighlight = (msPerWord: number) => {
     if (!onWordIndex || !words.length) return;
@@ -341,7 +421,7 @@ function speakWithBrowserFallback(
     playGentleChime(text, prosody.rate);
     startTimerHighlight(estMs);
     fallbackTimeout = globalThis.setTimeout(() => {
-      clearTimers();
+      clearFallbackTimers();
       if (runId !== activeRunId) return;
       onWordIndex?.(-1);
       onEnd?.();
@@ -363,7 +443,7 @@ function speakWithBrowserFallback(
     const finish = () => {
       if (finished) return;
       finished = true;
-      clearTimers();
+      clearFallbackTimers();
       if (runId !== activeRunId) return;
       onWordIndex?.(-1);
       onEnd?.();
@@ -387,9 +467,8 @@ function speakWithBrowserFallback(
 
     utter.onend = finish;
     utter.onerror = (ev) => {
-      // Ignore intentional 'canceled'/'interrupted' events triggered by stopSpeaking
       if (ev?.error === 'canceled' || ev?.error === 'interrupted') {
-        clearTimers();
+        clearFallbackTimers();
         return;
       }
       finish();
@@ -446,7 +525,7 @@ function speakWithBrowserFallback(
   }
 }
 
-function base64ToClip(base64: string, mimeType: string): CachedAudioClip {
+function base64ToClip(base64: string, mimeType: string, rateBucket: RateBucket): CachedAudioClip {
   const binary = window.atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
@@ -456,20 +535,45 @@ function base64ToClip(base64: string, mimeType: string): CachedAudioClip {
   return {
     blobUrl: URL.createObjectURL(blob),
     arrayBuffer: bytes.buffer.slice(0),
+    rateBucket,
+    baseRate: getBucketBaseRate(rateBucket),
   };
+}
+
+function computePlaybackRate(requestedRate: number, clip: CachedAudioClip): number {
+  const requestedBucket = getRateBucket(requestedRate);
+  if (requestedBucket === clip.rateBucket) {
+    return 1;
+  }
+  // Reuse fetched Zephyr audio at accurate speed (e.g., Normal -> Slow 0.8x) with pitch preservation
+  const ratio = requestedRate / (clip.baseRate || 0.92);
+  return Math.max(0.7, Math.min(1.4, Math.round(ratio * 100) / 100));
 }
 
 function playDecodedOrElement(
   clip: CachedAudioClip,
+  requestedRate: number,
   runId: number,
   words: string[],
   onWordIndex: ((index: number) => void) | undefined,
   onDone: () => void,
   onFail: () => void
 ): void {
-  const playWithElement = () => {
+  const effectiveRate = computePlaybackRate(requestedRate, clip);
+  const needsPitchSafeStretch = Math.abs(effectiveRate - 1) > 0.04;
+
+  const playWithElement = (onElementFail: () => void) => {
     if (runId !== activeRunId) return;
     const audio = new Audio(clip.blobUrl);
+    const pitchAware = audio as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+      mozPreservesPitch?: boolean;
+    };
+    if ('preservesPitch' in pitchAware) pitchAware.preservesPitch = true;
+    if ('webkitPreservesPitch' in pitchAware) pitchAware.webkitPreservesPitch = true;
+    if ('mozPreservesPitch' in pitchAware) pitchAware.mozPreservesPitch = true;
+    audio.playbackRate = effectiveRate;
     activeAudio = audio;
 
     const updateHighlightFromTime = () => {
@@ -499,76 +603,117 @@ function playDecodedOrElement(
     audio.addEventListener('error', () => {
       if (runId !== activeRunId) return;
       activeAudio = null;
-      onFail();
+      onElementFail();
     });
 
     audio.play().catch(() => {
       if (runId !== activeRunId) return;
       activeAudio = null;
-      onFail();
+      onElementFail();
     });
   };
 
-  // Prefer unlocked AudioContext playback so mobile/Safari never block audio after a network wait
-  const ctx = getAudioContext();
-  if (!ctx || typeof ctx.decodeAudioData !== 'function') {
-    playWithElement();
-    return;
-  }
+  const playWithWebAudio = () => {
+    const ctx = getAudioContext();
+    if (!ctx || typeof ctx.decodeAudioData !== 'function') {
+      playWithElement(onFail);
+      return;
+    }
 
-  ctx
-    .decodeAudioData(clip.arrayBuffer.slice(0))
-    .then((decoded) => {
-      if (runId !== activeRunId) return;
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-      const source = ctx.createBufferSource();
-      source.buffer = decoded;
-      source.connect(ctx.destination);
-      activeBufferSource = source;
-
-      const startedAt = ctx.currentTime;
-      const duration = decoded.duration;
-      if (onWordIndex && words.length > 0 && Number.isFinite(duration) && duration > 0) {
-        onWordIndex(0);
-        bufferHighlightTimer = window.setInterval(() => {
-          if (runId !== activeRunId) {
-            if (bufferHighlightTimer !== null) {
-              window.clearInterval(bufferHighlightTimer);
-              bufferHighlightTimer = null;
-            }
-            return;
-          }
-          const ratio = Math.min(0.999, Math.max(0, (ctx.currentTime - startedAt) / duration));
-          onWordIndex(Math.floor(ratio * words.length));
-        }, 80);
-      }
-
-      source.onended = () => {
-        if (bufferHighlightTimer !== null) {
-          window.clearInterval(bufferHighlightTimer);
-          bufferHighlightTimer = null;
-        }
+    ctx
+      .decodeAudioData(clip.arrayBuffer.slice(0))
+      .then((decoded) => {
         if (runId !== activeRunId) return;
-        activeBufferSource = null;
-        onDone();
-      };
-
-      try {
-        source.start(0);
-      } catch {
-        activeBufferSource = null;
-        if (bufferHighlightTimer !== null) {
-          window.clearInterval(bufferHighlightTimer);
-          bufferHighlightTimer = null;
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
         }
-        playWithElement();
-      }
-    })
-    .catch(() => {
-      playWithElement();
-    });
+        const source = ctx.createBufferSource();
+        source.buffer = decoded;
+        source.playbackRate.value = effectiveRate;
+        source.connect(ctx.destination);
+        activeBufferSource = source;
+
+        const startedAt = ctx.currentTime;
+        const duration = decoded.duration / Math.max(0.5, effectiveRate);
+        if (onWordIndex && words.length > 0 && Number.isFinite(duration) && duration > 0) {
+          onWordIndex(0);
+          bufferHighlightTimer = window.setInterval(() => {
+            if (runId !== activeRunId) {
+              if (bufferHighlightTimer !== null) {
+                window.clearInterval(bufferHighlightTimer);
+                bufferHighlightTimer = null;
+              }
+              return;
+            }
+            const ratio = Math.min(0.999, Math.max(0, (ctx.currentTime - startedAt) / duration));
+            onWordIndex(Math.floor(ratio * words.length));
+          }, 80);
+        }
+
+        source.onended = () => {
+          if (bufferHighlightTimer !== null) {
+            window.clearInterval(bufferHighlightTimer);
+            bufferHighlightTimer = null;
+          }
+          if (runId !== activeRunId) return;
+          activeBufferSource = null;
+          onDone();
+        };
+
+        try {
+          source.start(0);
+        } catch {
+          activeBufferSource = null;
+          if (bufferHighlightTimer !== null) {
+            window.clearInterval(bufferHighlightTimer);
+            bufferHighlightTimer = null;
+          }
+          playWithElement(onFail);
+        }
+      })
+      .catch(() => {
+        playWithElement(onFail);
+      });
+  };
+
+  // Prefer pitch-preserving <audio> when adjusting playbackRate, else unlocked Web Audio for mobile reliability
+  if (needsPitchSafeStretch) {
+    playWithElement(playWithWebAudio);
+  } else {
+    playWithWebAudio();
+  }
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function touchCache(key: string): CachedAudioClip | null {
+  const cached = clientAudioCache.get(key);
+  if (!cached) return null;
+  clientAudioCache.delete(key);
+  clientAudioCache.set(key, cached);
+  return cached;
+}
+
+interface FetchClipResult {
+  clip: CachedAudioClip | null;
+  fromCache: boolean;
+  reason: string | null;
 }
 
 async function fetchExpressiveAudioClip(
@@ -577,68 +722,140 @@ async function fetchExpressiveAudioClip(
   mood: VoiceMood,
   rate: number,
   signal: AbortSignal
-): Promise<CachedAudioClip | null> {
-  const rateBucket = rate <= 0.72 ? 'slow' : rate >= 1.2 ? 'fast' : 'norm';
-  const cacheKey = `${accent}|${mood}|${rateBucket}|${text}`;
-  const cached = clientAudioCache.get(cacheKey);
-  if (cached) {
-    clientAudioCache.delete(cacheKey);
-    clientAudioCache.set(cacheKey, cached);
-    return cached;
+): Promise<FetchClipResult> {
+  const normalized = normalizeSpeechText(text);
+  const rateBucket = getRateBucket(rate);
+  const exactKey = `${accent}|${mood}|${rateBucket}|${normalized}`;
+  const exactCached = touchCache(exactKey);
+  if (exactCached) {
+    return { clip: exactCached, fromCache: true, reason: null };
+  }
+
+  // If the same Zephyr clip is already cached at normal speed, reuse it with playbackRate (instant, zero robotic drift!)
+  if (rateBucket !== 'norm') {
+    const normCached = touchCache(`${accent}|${mood}|norm|${normalized}`);
+    if (normCached) {
+      return { clip: normCached, fromCache: true, reason: null };
+    }
   }
 
   if (Date.now() < serverTtsPausedUntil) {
-    return null;
+    return {
+      clip: null,
+      fromCache: false,
+      reason: lastDiagnostic.lastError || 'Voice service cooling down briefly',
+    };
   }
 
-  const res = await fetch(apiUrl('/api/tts'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, accent, emotion: mood, rate }),
-    signal,
-  });
+  const retryDelaysMs = [400, 1000];
+  const maxAttempts = retryDelaysMs.length + 1;
+  let lastReason = 'Voice service unavailable';
 
-  if (res.status === 404 || res.status === 405 || res.status === 501) {
-    serverTtsPausedUntil = Date.now() + 60 * 60 * 1000;
-    return null;
-  }
-  if (res.status === 429) {
-    serverTtsPausedUntil = Date.now() + 60 * 1000;
-    return null;
-  }
-  if (res.status === 502 || res.status === 503) {
-    serverTtsPausedUntil = Date.now() + 30 * 1000;
-    return null;
-  }
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (signal.aborted) {
+      return { clip: null, fromCache: false, reason: 'Request timed out' };
+    }
+    try {
+      const res = await fetch(apiUrl('/api/tts'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: normalized, accent, emotion: mood, rate }),
+        signal,
+      });
 
-  const contentType = res.headers.get('content-type') || '';
-  if (!res.ok || !contentType.includes('application/json')) {
-    serverTtsPausedUntil = Date.now() + 60 * 60 * 1000;
-    return null;
-  }
-  const data = (await res.json()) as { audioBase64?: string; mimeType?: string; fallback?: boolean };
-  if (data?.fallback) {
-    serverTtsPausedUntil = Date.now() + 30 * 1000;
-    return null;
-  }
-  if (!data?.audioBase64) return null;
+      if (res.status === 404 || res.status === 405 || res.status === 501) {
+        serverTtsPausedUntil = Date.now() + 60 * 60 * 1000;
+        return { clip: null, fromCache: false, reason: `HTTP ${res.status} — voice route missing` };
+      }
+      if (res.status === 429) {
+        lastReason = 'Rate limit (429)';
+        const retryAfterHeader = Number(res.headers.get('retry-after'));
+        if (attempt === 0) {
+          const waitMs =
+            Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+              ? Math.min(2500, retryAfterHeader * 1000)
+              : 700;
+          await sleep(waitMs, signal);
+          continue;
+        }
+        serverTtsPausedUntil = Date.now() + 12 * 1000;
+        return { clip: null, fromCache: false, reason: lastReason };
+      }
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        lastReason = `HTTP ${res.status} — server waking up`;
+        if (attempt < retryDelaysMs.length) {
+          await sleep(retryDelaysMs[attempt], signal);
+          continue;
+        }
+        serverTtsPausedUntil = Date.now() + 6 * 1000;
+        return { clip: null, fromCache: false, reason: lastReason };
+      }
 
-  const clip = base64ToClip(data.audioBase64, data.mimeType || 'audio/wav');
-  if (clientAudioCache.size >= MAX_CLIENT_CACHE) {
-    const oldestKey = clientAudioCache.keys().next().value;
-    if (oldestKey) {
-      const oldClip = clientAudioCache.get(oldestKey);
-      if (oldClip) URL.revokeObjectURL(oldClip.blobUrl);
-      clientAudioCache.delete(oldestKey);
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        lastReason = `HTTP ${res.status} — non-JSON gateway response`;
+        if (attempt < retryDelaysMs.length) {
+          await sleep(retryDelaysMs[attempt], signal);
+          continue;
+        }
+        serverTtsPausedUntil = Date.now() + 6 * 1000;
+        return { clip: null, fromCache: false, reason: lastReason };
+      }
+
+      const data = (await res.json()) as {
+        audioBase64?: string;
+        mimeType?: string;
+        fallback?: boolean;
+        reason?: string;
+        rateBucket?: RateBucket;
+        cached?: boolean;
+      };
+      if (data?.fallback) {
+        const reason =
+          data.reason === 'cooldown'
+            ? 'Voice service cooling down briefly'
+            : 'Voice service temporarily unavailable';
+        serverTtsPausedUntil = Date.now() + (data.reason === 'cooldown' ? 4 * 1000 : 6 * 1000);
+        return { clip: null, fromCache: false, reason };
+      }
+      if (!data?.audioBase64) {
+        return { clip: null, fromCache: false, reason: 'Empty audio payload' };
+      }
+
+      const clipBucket: RateBucket =
+        data.rateBucket === 'slow' || data.rateBucket === 'fast' || data.rateBucket === 'norm'
+          ? data.rateBucket
+          : rateBucket;
+      const clip = base64ToClip(data.audioBase64, data.mimeType || 'audio/wav', clipBucket);
+      if (clientAudioCache.size >= MAX_CLIENT_CACHE) {
+        const oldestKey = clientAudioCache.keys().next().value;
+        if (oldestKey) {
+          const oldClip = clientAudioCache.get(oldestKey);
+          if (oldClip) URL.revokeObjectURL(oldClip.blobUrl);
+          clientAudioCache.delete(oldestKey);
+        }
+      }
+      clientAudioCache.set(exactKey, clip);
+      return { clip, fromCache: Boolean(data.cached), reason: null };
+    } catch (err) {
+      if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        throw err;
+      }
+      lastReason = err instanceof Error ? err.message : 'Network error';
+      if (attempt < retryDelaysMs.length) {
+        await sleep(retryDelaysMs[attempt], signal);
+        continue;
+      }
+      serverTtsPausedUntil = Date.now() + 6 * 1000;
+      return { clip: null, fromCache: false, reason: lastReason };
     }
   }
-  clientAudioCache.set(cacheKey, clip);
-  return clip;
+  return { clip: null, fromCache: false, reason: lastReason };
 }
 
 export function speakText(text: string, opts: SpeakOptions = {}): boolean {
   const { accent = 'en-US', rate = 0.92, mood = 'auto', onWordIndex, onEnd } = opts;
-  const trimmed = text.trim();
+  const trimmed = normalizeSpeechText(text);
   if (!trimmed) {
     onEnd?.();
     return false;
@@ -649,36 +866,40 @@ export function speakText(text: string, opts: SpeakOptions = {}): boolean {
   getAudioContext();
   const runId = activeRunId;
 
-  if (
-    typeof window === 'undefined' ||
-    typeof fetch !== 'function' ||
-    trimmed.length > 940 ||
-    Date.now() < serverTtsPausedUntil
-  ) {
-    return speakWithBrowserFallback(trimmed, runId, opts);
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return speakWithBrowserFallback(trimmed, runId, opts, 'Audio fetch unavailable');
+  }
+  if (trimmed.length > 940) {
+    return speakWithBrowserFallback(trimmed, runId, opts, 'Text exceeded TTS length limit');
   }
 
   const controller = new AbortController();
   activeAbort = controller;
-  const timeoutId = window.setTimeout(() => {
+  speakTimeoutId = window.setTimeout(() => {
+    speakTimeoutId = null;
     if (runId === activeRunId && !controller.signal.aborted) {
-      serverTtsPausedUntil = Date.now() + 15 * 1000;
+      serverTtsPausedUntil = Date.now() + 6 * 1000;
     }
     controller.abort();
-  }, 18000);
+  }, 24000);
   const words = trimmed.split(/\s+/).filter(Boolean);
 
   void fetchExpressiveAudioClip(trimmed, accent, mood, rate, controller.signal)
-    .then((clip) => {
-      window.clearTimeout(timeoutId);
+    .then(({ clip, fromCache, reason }) => {
+      if (speakTimeoutId !== null) {
+        window.clearTimeout(speakTimeoutId);
+        speakTimeoutId = null;
+      }
       if (runId !== activeRunId) return;
       if (!clip) {
-        speakWithBrowserFallback(trimmed, runId, opts);
+        speakWithBrowserFallback(trimmed, runId, opts, reason || 'Voice service unavailable');
         return;
       }
 
+      emitDiagnostic(fromCache ? 'cache' : 'zephyr', null);
       playDecodedOrElement(
         clip,
+        rate,
         runId,
         words,
         onWordIndex,
@@ -687,14 +908,17 @@ export function speakText(text: string, opts: SpeakOptions = {}): boolean {
           onEnd?.();
         },
         () => {
-          speakWithBrowserFallback(trimmed, runId, opts);
+          speakWithBrowserFallback(trimmed, runId, opts, 'Browser blocked audio playback');
         }
       );
     })
     .catch(() => {
-      window.clearTimeout(timeoutId);
+      if (speakTimeoutId !== null) {
+        window.clearTimeout(speakTimeoutId);
+        speakTimeoutId = null;
+      }
       if (runId !== activeRunId) return;
-      speakWithBrowserFallback(trimmed, runId, opts);
+      speakWithBrowserFallback(trimmed, runId, opts, 'Request timed out');
     });
 
   return true;
@@ -710,7 +934,7 @@ export interface StoryReadOptions {
 
 /**
  * Reads an entire multi-paragraph story aloud beat by beat in the EXACT same
- * voice used for individual words, shifting emotion, warmth, pacing, and pauses
+ * Zephyr voice used for individual words, shifting emotion, warmth, pacing, and pauses
  * naturally for every sentence (excited, silly, curious, gentle, or story).
  */
 export function speakStoryWithEmotions(
@@ -738,27 +962,27 @@ export function speakStoryWithEmotions(
   const hasFetch = typeof window !== 'undefined' && typeof fetch === 'function';
 
   // Background prefetch map so adjacent story beats play back-to-back with zero gap
-  const prefetchedClips = new Map<number, Promise<CachedAudioClip | null>>();
+  const prefetchedClips = new Map<number, Promise<FetchClipResult>>();
 
-  const fetchBeat = (idx: number): Promise<CachedAudioClip | null> => {
-    if (!hasFetch || idx >= beats.length || Date.now() < serverTtsPausedUntil) {
-      return Promise.resolve(null);
+  const fetchBeat = (idx: number): Promise<FetchClipResult> => {
+    if (!hasFetch || idx >= beats.length) {
+      return Promise.resolve({ clip: null, fromCache: false, reason: 'Audio fetch unavailable' });
     }
     const existing = prefetchedClips.get(idx);
     if (existing) return existing;
 
     const beat = beats[idx];
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 20000);
-    const p = fetchExpressiveAudioClip(
-      beat.text,
-      accent,
-      beat.emotion,
-      Math.max(0.65, Math.min(1.25, rate * beat.rateFactor)),
-      controller.signal
-    )
-      .catch(() => null)
-      .finally(() => window.clearTimeout(timer));
+    storyPrefetchControllers.add(controller);
+    const timer = window.setTimeout(() => controller.abort(), 24000);
+    const beatRate = Math.max(0.65, Math.min(1.25, rate * beat.rateFactor));
+
+    const p = fetchExpressiveAudioClip(beat.text, accent, beat.emotion, beatRate, controller.signal)
+      .catch(() => ({ clip: null, fromCache: false, reason: 'Story beat timed out' }))
+      .finally(() => {
+        window.clearTimeout(timer);
+        storyPrefetchControllers.delete(controller);
+      });
 
     prefetchedClips.set(idx, p);
     return p;
@@ -787,42 +1011,50 @@ export function speakStoryWithEmotions(
   const playBeat = (idx: number) => {
     if (runId !== activeRunId) return;
     const beat = beats[idx];
+    const beatRate = Math.max(0.65, Math.min(1.25, rate * beat.rateFactor));
     onParagraphIndex?.(beat.paragraphIndex);
 
     // Warm up the next 2 beats right away while this beat plays
     void fetchBeat(idx + 1);
     void fetchBeat(idx + 2);
 
-    const playWithFallback = () => {
+    const playWithFallback = (reason: string) => {
       if (runId !== activeRunId) return;
-      speakWithBrowserFallback(beat.text, runId, {
-        accent,
-        rate: Math.max(0.65, Math.min(1.25, rate * beat.rateFactor)),
-        pitch: Math.max(0.88, Math.min(1.32, 1.04 + beat.pitchOffset)),
-        mood: beat.emotion,
-        onEnd: () => scheduleNext(idx),
-      });
+      speakWithBrowserFallback(
+        beat.text,
+        runId,
+        {
+          accent,
+          rate: beatRate,
+          pitch: Math.max(0.88, Math.min(1.32, 1.04 + beat.pitchOffset)),
+          mood: beat.emotion,
+          onEnd: () => scheduleNext(idx),
+        },
+        reason
+      );
     };
 
-    if (!hasFetch || Date.now() < serverTtsPausedUntil) {
-      playWithFallback();
+    if (!hasFetch) {
+      playWithFallback('Audio fetch unavailable');
       return;
     }
 
-    void fetchBeat(idx).then((clip) => {
+    void fetchBeat(idx).then(({ clip, fromCache, reason }) => {
       if (runId !== activeRunId) return;
       if (!clip) {
-        playWithFallback();
+        playWithFallback(reason || 'Voice service unavailable');
         return;
       }
 
+      emitDiagnostic(fromCache ? 'cache' : 'zephyr', null);
       playDecodedOrElement(
         clip,
+        beatRate,
         runId,
         [],
         undefined,
         () => scheduleNext(idx),
-        playWithFallback
+        () => playWithFallback('Browser blocked audio playback')
       );
     });
   };

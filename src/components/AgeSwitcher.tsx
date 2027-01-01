@@ -41,7 +41,7 @@ export const AgeSwitcher: React.FC<AgeSwitcherProps> = ({
                 : undefined
             }
             className={`btn-press inline-flex items-center gap-2 rounded-2xl border-2 font-bold cursor-pointer whitespace-nowrap ${
-              compact ? 'px-3.5 py-2 text-sm min-h-[42px]' : 'px-5 py-2.5 text-sm md:text-base min-h-[48px]'
+              compact ? 'px-3.5 py-2 text-sm min-h-[44px]' : 'px-5 py-2.5 text-sm md:text-base min-h-[48px]'
             } ${
               active
                 ? 'text-white'
@@ -54,7 +54,7 @@ export const AgeSwitcher: React.FC<AgeSwitcherProps> = ({
                 active ? 'text-white/90' : 'text-[#6B6369]'
               }`}
             >
-              · {copy.rangeLabel}
+              — {copy.rangeLabel}
             </span>
           </button>
         );

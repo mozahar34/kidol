@@ -355,6 +355,10 @@ const SUNNY = {
   // Batch 17 — Final 2 Voyagers paintings (312/312 A-Z word cards = 100% COMPLETE!)
   zenith: withBase('/assets/sunny/sunny_zenith_meadow_1798268987472.jpg'),
   zoologist: withBase('/assets/sunny/sunny_zoologist_meadow_1798268988150.jpg'),
+  // Age-level card illustrations (3 kids matched to Sprouts 3–4, Builders 5–7, Voyagers 8–10)
+  levelSproutsKid: withBase('/assets/sunny/sunny_level_sprouts_kid.jpg'),
+  levelBuildersKid: withBase('/assets/sunny/sunny_level_builders_kid.jpg'),
+  levelVoyagersKid: withBase('/assets/sunny/sunny_level_voyagers_kid.jpg'),
 } as const;
 
 const FULL_SCENE_PATHS = new Set<string>(Object.values(SUNNY));
@@ -365,9 +369,9 @@ export function isFullSceneImage(src: string | undefined): boolean {
 }
 
 export const WATERCOLOR_WORLDS: Record<AgeGroupId, string> = {
-  ages_3_4: SUNNY.fawn,
-  ages_5_7: SUNNY.penguin,
-  ages_8_10: SUNNY.fox,
+  ages_3_4: SUNNY.levelSproutsKid,
+  ages_5_7: SUNNY.levelBuildersKid,
+  ages_8_10: SUNNY.levelVoyagersKid,
 };
 
 // Strictly accurate 1:1 mappings — 100% unified sunny digital cartoon painting series

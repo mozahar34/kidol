@@ -557,9 +557,9 @@ export const HeroBanner: React.FC = () => (
 );
 
 const WORLD_BANNER_ALT: Record<'ages_3_4' | 'ages_5_7' | 'ages_8_10', string> = {
-  ages_3_4: 'Sprouts English learning world illustration for ages 3 to 4',
-  ages_5_7: 'Builders English learning world illustration for ages 5 to 7',
-  ages_8_10: 'Voyagers English learning world illustration for ages 8 to 10',
+  ages_3_4: 'Smiling 3 to 4 year old child holding an ABC picture book for Sprouts Beginner level',
+  ages_5_7: 'Cheerful 5 to 7 year old child holding building blocks and a storybook for Builders Intermediate level',
+  ages_8_10: 'Confident 8 to 10 year old young explorer holding a compass and journal for Voyagers Advanced level',
 };
 
 export const WorldBanner: React.FC<{ ageGroup: 'ages_3_4' | 'ages_5_7' | 'ages_8_10' }> = ({ ageGroup }) => {
@@ -572,7 +572,7 @@ export const WorldBanner: React.FC<{ ageGroup: 'ages_3_4' | 'ages_5_7' | 'ages_8
       loading="lazy"
       className={
         fullScene
-          ? 'w-full h-full object-cover select-none'
+          ? 'w-full h-full object-cover object-center select-none'
           : 'w-full h-full object-contain select-none drop-shadow-[0_8px_18px_rgba(36,33,36,0.11)]'
       }
     />

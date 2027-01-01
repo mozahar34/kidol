@@ -31,11 +31,13 @@ export const StoriesPage: React.FC<StoriesPageProps> = ({
 }) => {
   const stories = getStoriesByAge(ageGroup);
   const [speakingStoryId, setSpeakingStoryId] = useState<string | null>(null);
+  const [voiceSpeed, setVoiceSpeed] = useState<'normal' | 'slow'>('normal');
   const [activeReading, setActiveReading] = useState<{ storyId: string; paragraphIndex: number } | null>(
     null
   );
   const [answers, setAnswers] = useState<Record<string, { selected: number; correct: boolean }>>({});
   const [lightboxSubject, setLightboxSubject] = useState<LightboxSubject | null>(null);
+  const activeRate = voiceSpeed === 'slow' ? 0.8 : 0.9;
 
   useEffect(() => {
     stopSpeaking();
@@ -59,7 +61,7 @@ export const StoriesPage: React.FC<StoriesPageProps> = ({
     rate = 0.9,
     startParagraphIndex?: number
   ) => {
-    const key = rate < 0.75 ? `${storyId}_slow` : storyId;
+    const key = rate <= 0.8 ? `${storyId}_slow` : storyId;
     setSpeakingStoryId(key);
     setActiveReading({ storyId, paragraphIndex: startParagraphIndex ?? -1 });
     speakStoryWithEmotions(title, paragraphs, {
@@ -98,7 +100,41 @@ export const StoriesPage: React.FC<StoriesPageProps> = ({
         <p className="text-[#534C52] mt-1 m-0">{t.storiesPageSubtitle}</p>
       </div>
 
-      <AgeSwitcher ageGroup={ageGroup} lang={lang} onChange={onChangeAge} compact />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AgeSwitcher ageGroup={ageGroup} lang={lang} onChange={onChangeAge} compact />
+
+        <div
+          role="group"
+          aria-label="Story reading speed"
+          className="inline-flex items-center rounded-2xl border-2 border-[#CBBBA4] bg-white p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={voiceSpeed === 'normal'}
+            onClick={() => setVoiceSpeed('normal')}
+            className={`min-h-[44px] px-3.5 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
+              voiceSpeed === 'normal'
+                ? 'bg-[#265EC4] text-white'
+                : 'text-[#534C52] hover:text-[#242124]'
+            }`}
+          >
+            {t.speedNormal}
+          </button>
+          <button
+            type="button"
+            aria-pressed={voiceSpeed === 'slow'}
+            onClick={() => setVoiceSpeed('slow')}
+            className={`inline-flex items-center gap-1 min-h-[44px] px-3.5 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
+              voiceSpeed === 'slow'
+                ? 'bg-[#265EC4] text-white'
+                : 'text-[#534C52] hover:text-[#242124]'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+            {t.speedSlow}
+          </button>
+        </div>
+      </div>
 
       <div className="space-y-6">
         {stories.map((story) => {
@@ -159,24 +195,14 @@ export const StoriesPage: React.FC<StoriesPageProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => handleRead(story.id, story.title, story.paragraphs, 0.9)}
+                    onClick={() => handleRead(story.id, story.title, story.paragraphs, activeRate)}
                     className={`btn-press inline-flex items-center gap-2 min-h-[46px] px-5 py-2 rounded-2xl text-white font-bold text-sm cursor-pointer ${
-                      speakingStoryId === story.id ? 'speaking-pulse' : ''
+                      isThisStoryPlaying ? 'speaking-pulse' : ''
                     }`}
                     style={{ backgroundColor: ac.main, boxShadow: `0 3px 0 ${ac.lip}` }}
                   >
                     <Volume2 className="w-4 h-4" aria-hidden="true" />
-                    {speakingStoryId === story.id ? t.listeningNow : t.readAloudBtn}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRead(story.id, story.title, story.paragraphs, 0.68)}
-                    className={`btn-press inline-flex items-center gap-1.5 min-h-[46px] px-4 py-2 rounded-2xl bg-[#FFFBF5] border border-[#CBBBA4] text-[#242124] font-bold text-sm cursor-pointer hover:bg-[#F8F1E6] ${
-                      speakingStoryId === `${story.id}_slow` ? 'speaking-pulse' : ''
-                    }`}
-                  >
-                    <Clock className="w-4 h-4 text-[#265EC4]" aria-hidden="true" />
-                    {t.listenSlow}
+                    {isThisStoryPlaying ? t.listeningNow : t.readAloudBtn}
                   </button>
                   {isThisStoryPlaying && (
                     <button
@@ -202,11 +228,11 @@ export const StoriesPage: React.FC<StoriesPageProps> = ({
                       role="button"
                       tabIndex={0}
                       aria-label={`Read paragraph ${idx + 1} of ${story.title}`}
-                      onClick={() => handleRead(story.id, story.title, story.paragraphs, 0.9, idx)}
+                      onClick={() => handleRead(story.id, story.title, story.paragraphs, activeRate, idx)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          handleRead(story.id, story.title, story.paragraphs, 0.9, idx);
+                          handleRead(story.id, story.title, story.paragraphs, activeRate, idx);
                         }
                       }}
                       title="Click to read from this paragraph"
@@ -242,7 +268,7 @@ export const StoriesPage: React.FC<StoriesPageProps> = ({
                         key={opt}
                         type="button"
                         onClick={() => handlePickAnswer(story.id, oIdx, story.correctIndex)}
-                        className={`text-left px-4 py-3 rounded-xl border-2 font-en-content font-bold text-sm cursor-pointer transition-colors ${
+                        className={`min-h-[44px] text-left px-4 py-3 rounded-xl border-2 font-en-content font-bold text-sm cursor-pointer transition-colors ${
                           showRight
                             ? 'bg-[#E5F6EF] border-[#147A58] text-[#0A4733]'
                             : showRetry
@@ -276,9 +302,9 @@ export const StoriesPage: React.FC<StoriesPageProps> = ({
         onListen={(text) => {
           const match = stories.find((s) => s.title === lightboxSubject?.title);
           if (match) {
-            handleRead(match.id, match.title, match.paragraphs, 0.9);
+            handleRead(match.id, match.title, match.paragraphs, activeRate);
           } else {
-            speakText(text, { accent, rate: 0.9, mood: 'story' });
+            speakText(text, { accent, rate: activeRate, mood: 'story' });
           }
         }}
       />

@@ -1,6 +1,6 @@
 {
   "name": "KidOL",
-  "description": "Colorful, free English learning platform with Beginner, Advanced, and Master levels, a 6-language interface, A–Z 4-word & sentence cards with voice playback, stories, jokes, quizzes, and public parent feedback.",
+  "description": "Colorful, free English learning platform for ages 3–10 with Sprouts (Beginner 3–4), Builders (Intermediate 5–7), and Voyagers (Advanced 8–10) levels, a 6-language interface, A–Z 4-word & sentence cards with voice playback, stories, jokes, quizzes, and public parent feedback.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

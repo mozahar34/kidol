@@ -5,7 +5,7 @@ import { isFullSceneImage } from '../assets/watercolor';
 import { STORYBOOK_BADGES } from '../data/charactersData';
 import type { UiStrings } from '../data/localization';
 import { findStory } from '../data/storiesAndFun';
-import { findWord } from '../data/topicsData';
+import { ALL_WORDS, findWord } from '../data/topicsData';
 import type { AccentCode, TabId, UserProgress } from '../types';
 import { getAccent } from '../utils/accentColors';
 import { speakText } from '../utils/audio';
@@ -65,32 +65,86 @@ export const NotebookPage: React.FC<NotebookPageProps> = ({
         </div>
       </div>
 
-      {/* Metrics row */}
+      {/* Metrics row with visual progress bars */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white border border-[#E6DAC8] rounded-2xl p-5 text-center">
-          <div className="font-display font-bold text-3xl text-[#945C00] tabular-nums">
-            {progress.stars}
+        {[
+          {
+            label: t.starsLabel,
+            value: `${progress.stars}`,
+            goal: '/ 100',
+            pct: Math.min(100, Math.round((progress.stars / 100) * 100)),
+            color: '#945C00',
+            barColor: '#E09A12',
+            track: '#FFF0C7',
+            hint: undefined as string | undefined,
+          },
+          {
+            label: t.azHeardLabel,
+            value: `${progress.heardAzKeys.length}`,
+            goal: '/ 78',
+            pct: Math.min(100, Math.round((progress.heardAzKeys.length / 78) * 100)),
+            color: '#C63F2C',
+            barColor: '#C63F2C',
+            track: '#FFE4DE',
+            hint: undefined as string | undefined,
+          },
+          {
+            label: t.learnedCountLabel,
+            value: `${progress.learnedWordIds.length}`,
+            goal: `/ ${ALL_WORDS.length}`,
+            pct: Math.min(100, Math.round((progress.learnedWordIds.length / ALL_WORDS.length) * 100)),
+            color: '#147A58',
+            barColor: '#147A58',
+            track: '#DCF2E9',
+            hint: undefined as string | undefined,
+          },
+          {
+            label: t.streakLabel,
+            value: `${progress.streakDays}`,
+            goal: '/ 7d',
+            pct: Math.min(100, Math.round((progress.streakDays / 7) * 100)),
+            color: '#5B41C7',
+            barColor: '#5B41C7',
+            track: '#EAE4FF',
+            hint: progress.streakDays === 0 ? t.streakZeroTooltip : undefined,
+          },
+        ].map((stat) => (
+          <div
+            key={stat.label}
+            title={stat.hint}
+            className="bg-white border border-[#E6DAC8] rounded-2xl p-4 md:p-5 flex flex-col gap-2"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <span
+                className="font-display font-bold text-3xl tabular-nums leading-none"
+                style={{ color: stat.color }}
+              >
+                {stat.value}
+              </span>
+              <span className="text-xs font-bold text-[#6B6369] tabular-nums">{stat.goal}</span>
+            </div>
+            <div className="text-xs font-bold text-[#534C52]">{stat.label}</div>
+            <div
+              className="w-full h-2 rounded-full overflow-hidden"
+              style={{ backgroundColor: stat.track }}
+              role="progressbar"
+              aria-label={stat.label}
+              aria-valuenow={stat.pct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{ width: `${stat.pct}%`, backgroundColor: stat.barColor }}
+              />
+            </div>
+            {stat.hint && (
+              <p className="text-[11px] font-semibold text-[#6B6369] m-0 leading-tight">
+                {stat.hint}
+              </p>
+            )}
           </div>
-          <div className="text-xs font-bold text-[#534C52] mt-1">{t.starsLabel}</div>
-        </div>
-        <div className="bg-white border border-[#E6DAC8] rounded-2xl p-5 text-center">
-          <div className="font-display font-bold text-3xl text-[#C63F2C] tabular-nums">
-            {progress.heardAzKeys.length}/78
-          </div>
-          <div className="text-xs font-bold text-[#534C52] mt-1">{t.azHeardLabel}</div>
-        </div>
-        <div className="bg-white border border-[#E6DAC8] rounded-2xl p-5 text-center">
-          <div className="font-display font-bold text-3xl text-[#147A58] tabular-nums">
-            {progress.learnedWordIds.length}
-          </div>
-          <div className="text-xs font-bold text-[#534C52] mt-1">{t.learnedCountLabel}</div>
-        </div>
-        <div className="bg-white border border-[#E6DAC8] rounded-2xl p-5 text-center">
-          <div className="font-display font-bold text-3xl text-[#5B41C7] tabular-nums">
-            {progress.streakDays}
-          </div>
-          <div className="text-xs font-bold text-[#534C52] mt-1">{t.streakLabel}</div>
-        </div>
+        ))}
       </div>
 
       {/* Storybook Badges */}
@@ -210,8 +264,8 @@ export const NotebookPage: React.FC<NotebookPageProps> = ({
                   <div className="flex items-center gap-2 mt-auto">
                     <button
                       type="button"
-                      onClick={() => speakText(`${word.word}. ${word.example}`, { accent, mood: 'word' })}
-                      className="btn-press inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white font-bold text-xs cursor-pointer"
+                      onClick={() => speakText(`${word.word}. ${word.example}`, { accent, rate: 0.92, mood: 'word' })}
+                      className="btn-press inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl text-white font-bold text-xs cursor-pointer"
                       style={{ backgroundColor: ac.main }}
                     >
                       <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -220,7 +274,7 @@ export const NotebookPage: React.FC<NotebookPageProps> = ({
                     <button
                       type="button"
                       onClick={() => onToggleSaved(word.id)}
-                      className="btn-press inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FFF4D6] border border-[#F2D28B] text-[#4A2E00] font-bold text-xs cursor-pointer ml-auto"
+                      className="btn-press inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FFF4D6] border border-[#F2D28B] text-[#4A2E00] font-bold text-xs cursor-pointer ml-auto"
                     >
                       <Bookmark className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                       {t.savedWord}

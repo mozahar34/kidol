@@ -6,6 +6,14 @@ export function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+export function hasAnyLearningActivity(state: Partial<UserProgress>): boolean {
+  const stars = typeof state.stars === 'number' ? state.stars : 0;
+  const heard = Array.isArray(state.heardAzKeys) ? state.heardAzKeys.length : 0;
+  const learned = Array.isArray(state.learnedWordIds) ? state.learnedWordIds.length : 0;
+  const stories = Array.isArray(state.completedStoryIds) ? state.completedStoryIds.length : 0;
+  return stars > 0 || heard > 0 || learned > 0 || stories > 0;
+}
+
 export function createDefaultProgress(): UserProgress {
   return {
     lang: 'en',
@@ -13,13 +21,26 @@ export function createDefaultProgress(): UserProgress {
     ageGroup: 'ages_3_4',
     reducedMotion: false,
     stars: 0,
-    streakDays: 1,
+    streakDays: 0,
     lastActiveDate: todayIso(),
     learnedWordIds: [],
     savedWordIds: [],
     completedStoryIds: [],
     heardAzKeys: [],
   };
+}
+
+export function bumpStreakOnActivity(prev: UserProgress, today: string = todayIso()): UserProgress {
+  if (prev.streakDays <= 0) {
+    return { ...prev, streakDays: 1, lastActiveDate: today };
+  }
+  if (prev.lastActiveDate === today) {
+    return prev;
+  }
+  const diffMs = new Date(today).getTime() - new Date(prev.lastActiveDate).getTime();
+  const diffDays = Math.round(diffMs / 86400000);
+  const nextStreak = diffDays === 1 ? prev.streakDays + 1 : 1;
+  return { ...prev, streakDays: nextStreak, lastActiveDate: today };
 }
 
 export function loadProgress(): UserProgress {
@@ -30,22 +51,42 @@ export function loadProgress(): UserProgress {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<UserProgress>;
     const today = todayIso();
-    let streakDays = typeof parsed.streakDays === 'number' && parsed.streakDays >= 1 ? parsed.streakDays : 1;
-    if (parsed.lastActiveDate && parsed.lastActiveDate !== today) {
+    const learnedWordIds = Array.isArray(parsed.learnedWordIds) ? parsed.learnedWordIds : [];
+    const savedWordIds = Array.isArray(parsed.savedWordIds) ? parsed.savedWordIds : [];
+    const completedStoryIds = Array.isArray(parsed.completedStoryIds) ? parsed.completedStoryIds : [];
+    const heardAzKeys = Array.isArray(parsed.heardAzKeys) ? parsed.heardAzKeys : [];
+
+    const active = hasAnyLearningActivity({
+      stars: parsed.stars,
+      heardAzKeys,
+      learnedWordIds,
+      completedStoryIds,
+    });
+
+    let streakDays =
+      active && typeof parsed.streakDays === 'number' && parsed.streakDays >= 0
+        ? Math.floor(parsed.streakDays)
+        : 0;
+    let lastActiveDate = parsed.lastActiveDate || today;
+
+    if (active && parsed.lastActiveDate && parsed.lastActiveDate !== today) {
       const diffMs = new Date(today).getTime() - new Date(parsed.lastActiveDate).getTime();
       const diffDays = Math.round(diffMs / 86400000);
-      if (diffDays === 1) streakDays += 1;
-      else if (diffDays > 1) streakDays = 1;
+      if (diffDays > 1) {
+        streakDays = 0;
+        lastActiveDate = today;
+      }
     }
+
     return {
       ...defaults,
       ...parsed,
       streakDays,
-      lastActiveDate: today,
-      learnedWordIds: Array.isArray(parsed.learnedWordIds) ? parsed.learnedWordIds : [],
-      savedWordIds: Array.isArray(parsed.savedWordIds) ? parsed.savedWordIds : [],
-      completedStoryIds: Array.isArray(parsed.completedStoryIds) ? parsed.completedStoryIds : [],
-      heardAzKeys: Array.isArray(parsed.heardAzKeys) ? parsed.heardAzKeys : [],
+      lastActiveDate,
+      learnedWordIds,
+      savedWordIds,
+      completedStoryIds,
+      heardAzKeys,
     };
   } catch {
     return defaults;
@@ -60,3 +101,4 @@ export function saveProgress(state: UserProgress): void {
     // ignore storage quota errors safely
   }
 }
+

@@ -15,7 +15,7 @@ import { isFullSceneImage, WATERCOLOR_BY_ART_ID } from '../assets/watercolor';
 import { getAzByAge } from '../data/azData';
 import { CHARACTER_FRIENDS, type CharacterFriend } from '../data/charactersData';
 import { AGE_GROUP_COPY, type UiStrings } from '../data/localization';
-import { AGE_GROUPS } from '../data/topicsData';
+import { AGE_GROUPS, ALL_WORDS } from '../data/topicsData';
 import type { AccentCode, AgeGroupId, LangCode, TabId, UserProgress } from '../types';
 import { getAccent } from '../utils/accentColors';
 import { speakText, stopSpeaking } from '../utils/audio';
@@ -140,6 +140,41 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
+      {/* Band 1b: Compact Highlights Strip (right below hero for tighter flow) */}
+      <section
+        aria-label={t.highlightsHeading}
+        className="bg-[#FFFBF5] border-b border-[#E6DAC8] py-4 md:py-5"
+      >
+        <div className="max-w-[1440px] mx-auto px-4 md:px-8">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+            {highlights.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="bg-white border border-[#E6DAC8] rounded-2xl px-3.5 py-3 flex items-center gap-3 shadow-[0_2px_8px_rgba(36,33,36,0.03)]"
+                >
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: item.bg, color: item.color }}
+                  >
+                    <Icon className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-bold text-sm text-[#242124] leading-tight m-0 truncate">
+                      {item.title}
+                    </h2>
+                    <p className="text-[11px] text-[#6B6369] leading-snug m-0 mt-0.5 line-clamp-2">
+                      {item.desc}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
       {/* Band 2: Three Distinct Age Worlds */}
       <section className="bg-white border-b border-[#E6DAC8] py-12 md:py-16">
         <div className="max-w-[1440px] mx-auto px-4 md:px-8">
@@ -205,7 +240,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="text-sm font-bold text-[#147A58] flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4" aria-hidden="true" />
                 <span>
-                  {AGE_GROUP_COPY[progress.ageGroup][lang].title} ·{' '}
+                  {AGE_GROUP_COPY[progress.ageGroup][lang].title} —{' '}
                   {AGE_GROUP_COPY[progress.ageGroup][lang].rangeLabel}
                 </span>
               </div>
@@ -311,38 +346,6 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* Band 4: Feature Highlights */}
-      <section className="bg-[#FFFBF5] border-b border-[#E6DAC8] py-12 md:py-16">
-        <div className="max-w-[1440px] mx-auto px-4 md:px-8">
-          <div className="max-w-2xl mx-auto text-center mb-10">
-            <h2 className="font-display font-bold text-[clamp(1.6rem,3vw,2.2rem)] text-[#242124] m-0">
-              {t.highlightsHeading}
-            </h2>
-            <p className="text-[#534C52] mt-2 m-0">{t.highlightsSubtitle}</p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {highlights.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={item.title}
-                  className="bg-white border border-[#E6DAC8] rounded-[24px] p-6 space-y-3"
-                >
-                  <div
-                    className="w-12 h-12 rounded-2xl flex items-center justify-center"
-                    style={{ backgroundColor: item.bg, color: item.color }}
-                  >
-                    <Icon className="w-6 h-6" aria-hidden="true" />
-                  </div>
-                  <h3 className="font-bold text-lg text-[#242124] m-0">{item.title}</h3>
-                  <p className="text-sm text-[#534C52] leading-relaxed m-0">{item.desc}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
       {/* Band 4b: Meet Your Storybook Friends */}
       <section className="lavender-band-bg border-b border-[#E6DAC8] py-12 md:py-16">
         <div className="max-w-[1440px] mx-auto px-4 md:px-8">
@@ -366,7 +369,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     onClick={() =>
                       setLightboxSubject({
                         title: friend.name,
-                        subtitle: `${friend.role} · ${AGE_GROUP_COPY[friend.ageGroup][lang].rangeLabel}`,
+                        subtitle: `${friend.role} — ${AGE_GROUP_COPY[friend.ageGroup][lang].title} — ${AGE_GROUP_COPY[friend.ageGroup][lang].rangeLabel}`,
                         description: friend.greeting,
                         image: friend.image,
                         softBg: ac.soft,
@@ -401,7 +404,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
                     <div>
                       <div className="text-sm font-extrabold" style={{ color: ac.main }}>
-                        {friend.role} · {AGE_GROUP_COPY[friend.ageGroup][lang].rangeLabel}
+                        {friend.role} — {AGE_GROUP_COPY[friend.ageGroup][lang].rangeLabel}
                       </div>
                       <h3 className="font-en-display font-bold text-2xl md:text-3xl text-[#242124] m-0 mt-0.5">
                         {friend.name}
@@ -427,66 +430,129 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* Band 5: Local Progress & Asset ZIP Bar */}
+      {/* Band 5: Local Progress Stats with Visual Indicators */}
       <section className="bg-[#F8F1E6] py-10">
         <div className="max-w-[1440px] mx-auto px-4 md:px-8">
-          <div className="bg-white border border-[#E6DAC8] rounded-[28px] p-6 md:px-8 flex flex-wrap items-center justify-between gap-6">
-            <div className="flex flex-wrap items-center gap-6 md:gap-10">
-              <div>
-                <div className="font-display font-bold text-3xl text-[#945C00] tabular-nums leading-none">
-                  {progress.stars}
-                </div>
-                <div className="text-xs font-bold text-[#534C52] mt-1">{t.starsLabel}</div>
-              </div>
-              <div>
-                <div className="font-display font-bold text-3xl text-[#C63F2C] tabular-nums leading-none">
-                  {progress.heardAzKeys.length}/78
-                </div>
-                <div className="text-xs font-bold text-[#534C52] mt-1">{t.azHeardLabel}</div>
-              </div>
-              <div>
-                <div className="font-display font-bold text-3xl text-[#147A58] tabular-nums leading-none">
-                  {progress.learnedWordIds.length}
-                </div>
-                <div className="text-xs font-bold text-[#534C52] mt-1">{t.learnedCountLabel}</div>
-              </div>
-              <div>
-                <div className="font-display font-bold text-3xl text-[#5B41C7] tabular-nums leading-none">
-                  {progress.streakDays}
-                </div>
-                <div className="text-xs font-bold text-[#534C52] mt-1">{t.streakLabel}</div>
-              </div>
-            </div>
+          {(() => {
+            const totalWords = ALL_WORDS.length || 72;
+            const stats = [
+              {
+                label: t.starsLabel,
+                value: `${progress.stars}`,
+                goal: '/ 100',
+                pct: Math.min(100, Math.round((progress.stars / 100) * 100)),
+                color: '#945C00',
+                barColor: '#E09A12',
+                track: '#FFF0C7',
+                hint: undefined as string | undefined,
+              },
+              {
+                label: t.azHeardLabel,
+                value: `${progress.heardAzKeys.length}`,
+                goal: '/ 78',
+                pct: Math.min(100, Math.round((progress.heardAzKeys.length / 78) * 100)),
+                color: '#C63F2C',
+                barColor: '#C63F2C',
+                track: '#FFE4DE',
+                hint: undefined as string | undefined,
+              },
+              {
+                label: t.learnedCountLabel,
+                value: `${progress.learnedWordIds.length}`,
+                goal: `/ ${totalWords}`,
+                pct: Math.min(100, Math.round((progress.learnedWordIds.length / totalWords) * 100)),
+                color: '#147A58',
+                barColor: '#147A58',
+                track: '#DCF2E9',
+                hint: undefined as string | undefined,
+              },
+              {
+                label: t.streakLabel,
+                value: `${progress.streakDays}`,
+                goal: '/ 7d',
+                pct: Math.min(100, Math.round((progress.streakDays / 7) * 100)),
+                color: '#5B41C7',
+                barColor: '#5B41C7',
+                track: '#EAE4FF',
+                hint: progress.streakDays === 0 ? t.streakZeroTooltip : undefined,
+              },
+            ];
 
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={onPrintSheet}
-                className="btn-press inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-2xl bg-[#265EC4] text-white font-bold text-sm shadow-[0_3px_0_#1A4594] cursor-pointer hover:brightness-105"
-              >
-                <Printer className="w-4 h-4" aria-hidden="true" />
-                {t.printSheetBtn}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('fun')}
-                className="btn-press inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-2xl bg-[#FFF4D6] text-[#4A2E00] border border-[#F2D28B] font-bold text-sm cursor-pointer hover:brightness-95"
-              >
-                <Laugh className="w-4 h-4" aria-hidden="true" />
-                {t.navFun}
-              </button>
-            </div>
-          </div>
+            return (
+              <div className="bg-white border border-[#E6DAC8] rounded-[28px] p-5 md:p-7 space-y-5 shadow-[0_4px_18px_rgba(36,33,36,0.04)]">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  {stats.map((stat) => (
+                    <div
+                      key={stat.label}
+                      title={stat.hint}
+                      className="rounded-2xl bg-[#FFFBF5] border border-[#E6DAC8] p-4 flex flex-col gap-2"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span
+                          className="font-display font-bold text-2xl md:text-3xl tabular-nums leading-none"
+                          style={{ color: stat.color }}
+                        >
+                          {stat.value}
+                        </span>
+                        <span className="text-xs font-bold text-[#6B6369] tabular-nums">
+                          {stat.goal}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-[#534C52]">{stat.label}</div>
+                      <div
+                        className="w-full h-2 rounded-full overflow-hidden mt-0.5"
+                        style={{ backgroundColor: stat.track }}
+                        role="progressbar"
+                        aria-label={stat.label}
+                        aria-valuenow={stat.pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{ width: `${stat.pct}%`, backgroundColor: stat.barColor }}
+                        />
+                      </div>
+                      {stat.hint && (
+                        <p className="text-[11px] font-semibold text-[#6B6369] m-0 leading-tight">
+                          {stat.hint}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={onPrintSheet}
+                    className="btn-press inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#265EC4] text-white font-bold text-sm shadow-[0_3px_0_#1A4594] cursor-pointer hover:brightness-105"
+                  >
+                    <Printer className="w-4 h-4" aria-hidden="true" />
+                    {t.printSheetBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('fun')}
+                    className="btn-press inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#FFF4D6] text-[#4A2E00] border border-[#F2D28B] font-bold text-sm cursor-pointer hover:brightness-95"
+                  >
+                    <Laugh className="w-4 h-4" aria-hidden="true" />
+                    {t.navFun}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </section>
 
       {/* Band 6: Public Parent Feedback Corner */}
-      <ParentFeedbackSection t={t} />
+      <ParentFeedbackSection t={t} lang={lang} />
 
       <ImageLightboxModal
         subject={lightboxSubject}
         onClose={() => setLightboxSubject(null)}
-        onListen={(text) => speakText(text, { accent, rate: 0.92, mood: 'gentle' })}
+        onListen={(text) => speakText(text, { accent, rate: 0.92, mood: 'excited' })}
       />
     </div>
   );

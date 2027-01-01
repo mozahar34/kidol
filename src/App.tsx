@@ -13,7 +13,12 @@ import { TopicsPage } from './components/TopicsPage';
 import { getStrings } from './data/localization';
 import type { AccentCode, AgeGroupId, LangCode, TabId, UserProgress } from './types';
 import { stopSpeaking } from './utils/audio';
-import { createDefaultProgress, loadProgress, saveProgress } from './utils/storage';
+import {
+  bumpStreakOnActivity,
+  createDefaultProgress,
+  loadProgress,
+  saveProgress,
+} from './utils/storage';
 
 export default function App() {
   const [progress, setProgress] = useState<UserProgress>(() => loadProgress());
@@ -74,11 +79,11 @@ export default function App() {
   const handleMarkAzHeard = (key: string) => {
     setProgress((prev) => {
       if (prev.heardAzKeys.includes(key)) return prev;
-      return {
+      return bumpStreakOnActivity({
         ...prev,
         heardAzKeys: [...prev.heardAzKeys, key],
         stars: prev.stars + 1,
-      };
+      });
     });
   };
 
@@ -88,11 +93,11 @@ export default function App() {
       if (exists) {
         return { ...prev, learnedWordIds: prev.learnedWordIds.filter((id) => id !== wordId) };
       }
-      return {
+      return bumpStreakOnActivity({
         ...prev,
         learnedWordIds: [...prev.learnedWordIds, wordId],
         stars: prev.stars + 1,
-      };
+      });
     });
   };
 
@@ -111,16 +116,16 @@ export default function App() {
   const handleCompleteStory = (storyId: string) => {
     setProgress((prev) => {
       if (prev.completedStoryIds.includes(storyId)) return prev;
-      return {
+      return bumpStreakOnActivity({
         ...prev,
         completedStoryIds: [...prev.completedStoryIds, storyId],
         stars: prev.stars + 2,
-      };
+      });
     });
   };
 
   const handleEarnStar = () => {
-    setProgress((prev) => ({ ...prev, stars: prev.stars + 1 }));
+    setProgress((prev) => bumpStreakOnActivity({ ...prev, stars: prev.stars + 1 }));
   };
 
   const handleStartTopicQuiz = (topicId: string) => {
@@ -155,6 +160,7 @@ export default function App() {
         lang={progress.lang}
         t={t}
         onOpenSettings={() => setSettingsOpen(true)}
+        onPrintSheet={handlePrintSheet}
         savedCount={progress.savedWordIds.length}
       />
 
@@ -248,7 +254,6 @@ export default function App() {
       <Footer
         t={t}
         lang={progress.lang}
-        onChangeLang={handleChangeLang}
         onNavigate={handleNavigate}
         onSelectAge={handleSelectAge}
         onPrintSheet={handlePrintSheet}

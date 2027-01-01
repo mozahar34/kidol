@@ -40,7 +40,7 @@ jobs:
       - name: Build for GitHub Pages subpath
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://kidol.onrender.com' }}
         run: |
           npm run build
           cp dist/index.html dist/404.html
@@ -61,7 +61,9 @@ jobs:
           grep -rq "/${{ github.event.repository.name }}/" dist/assets/*.js
           grep -rq "assets/sunny/" dist/assets/*.js
           grep -rq "/${{ github.event.repository.name }}/assets/" dist/index.html
-          echo "All asset paths and SEO files verified for /${{ github.event.repository.name }}/"
+          EXPECTED_API="${{ vars.VITE_API_BASE_URL || 'https://kidol.onrender.com' }}"
+          grep -rq "${EXPECTED_API%/}" dist/assets/*.js
+          echo "All asset paths, voice API base (${EXPECTED_API%/}), and SEO files verified for /${{ github.event.repository.name }}/"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

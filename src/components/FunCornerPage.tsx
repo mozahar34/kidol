@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { HelpCircle, Laugh, Lightbulb, Sparkles, Volume2, Zap } from 'lucide-react';
 import { ArtIcon } from '../assets/svgArt';
 import { isFullSceneImage, WATERCOLOR_BY_ART_ID } from '../assets/watercolor';
@@ -34,6 +34,16 @@ export const FunCornerPage: React.FC<FunCornerPageProps> = ({
   const [revealedJokes, setRevealedJokes] = useState<Record<string, boolean>>({});
   const [hintRiddles, setHintRiddles] = useState<Record<string, boolean>>({});
   const [answerRiddles, setAnswerRiddles] = useState<Record<string, boolean>>({});
+  const punchlineTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (punchlineTimerRef.current !== null) {
+        window.clearTimeout(punchlineTimerRef.current);
+        punchlineTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const jokes = getJokesByAge(ageGroup);
   const twisters = getTwistersByAge(ageGroup);
@@ -50,9 +60,16 @@ export const FunCornerPage: React.FC<FunCornerPageProps> = ({
   const toggleJoke = (id: string, punchline: string) => {
     setRevealedJokes((prev) => {
       const next = !prev[id];
+      if (punchlineTimerRef.current !== null) {
+        window.clearTimeout(punchlineTimerRef.current);
+        punchlineTimerRef.current = null;
+      }
       if (next) {
         playGiggleSound();
-        window.setTimeout(() => speakText(punchline, { accent, rate: 0.94, pitch: 1.12, mood: 'silly' }), 280);
+        punchlineTimerRef.current = window.setTimeout(() => {
+          punchlineTimerRef.current = null;
+          speakText(punchline, { accent, rate: 0.92, mood: 'silly' });
+        }, 280);
       }
       return { ...prev, [id]: next };
     });
@@ -91,7 +108,7 @@ export const FunCornerPage: React.FC<FunCornerPageProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setFunTab(item.id)}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                className={`inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap transition-colors ${
                   active
                     ? 'bg-white text-[#C63F2C] shadow-sm'
                     : 'text-[#534C52] hover:text-[#242124]'
@@ -139,7 +156,7 @@ export const FunCornerPage: React.FC<FunCornerPageProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleJoke(joke.id, joke.punchline)}
-                    className="btn-press inline-flex items-center gap-1.5 px-4 py-2 min-h-[42px] rounded-xl bg-[#C63F2C] text-white font-bold text-sm cursor-pointer"
+                    className="btn-press inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-[#C63F2C] text-white font-bold text-sm cursor-pointer"
                   >
                     <Laugh className="w-4 h-4" aria-hidden="true" />
                     {open ? t.hidePunchline : t.showPunchline}
@@ -153,7 +170,7 @@ export const FunCornerPage: React.FC<FunCornerPageProps> = ({
                         mood: 'silly',
                       })
                     }
-                    className="btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl bg-[#FFFBF5] border border-[#CBBBA4] text-[#242124] font-bold text-sm cursor-pointer hover:bg-[#F8F1E6]"
+                    className="btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl bg-[#FFFBF5] border border-[#CBBBA4] text-[#242124] font-bold text-sm cursor-pointer hover:bg-[#F8F1E6]"
                   >
                     <Volume2 className="w-4 h-4 text-[#265EC4]" aria-hidden="true" />
                     {t.readJokeBtn}
@@ -187,21 +204,21 @@ export const FunCornerPage: React.FC<FunCornerPageProps> = ({
                 <button
                   type="button"
                   onClick={() => speakText(tw.phrase, { accent, rate: 0.6, mood: 'excited' })}
-                  className="btn-press px-3.5 py-2 min-h-[40px] rounded-xl bg-[#E5F6EF] text-[#0A4733] font-bold text-xs cursor-pointer"
+                  className="btn-press px-3.5 py-2 min-h-[44px] rounded-xl bg-[#E5F6EF] text-[#0A4733] font-bold text-xs cursor-pointer"
                 >
                   {t.slowModeBtn}
                 </button>
                 <button
                   type="button"
                   onClick={() => speakText(tw.phrase, { accent, rate: 0.95, mood: 'excited' })}
-                  className="btn-press px-3.5 py-2 min-h-[40px] rounded-xl bg-[#265EC4] text-white font-bold text-xs cursor-pointer"
+                  className="btn-press px-3.5 py-2 min-h-[44px] rounded-xl bg-[#265EC4] text-white font-bold text-xs cursor-pointer"
                 >
                   {t.normalModeBtn}
                 </button>
                 <button
                   type="button"
                   onClick={() => speakText(tw.phrase, { accent, rate: 1.3, mood: 'silly' })}
-                  className="btn-press px-3.5 py-2 min-h-[40px] rounded-xl bg-[#C63F2C] text-white font-bold text-xs cursor-pointer"
+                  className="btn-press px-3.5 py-2 min-h-[44px] rounded-xl bg-[#C63F2C] text-white font-bold text-xs cursor-pointer"
                 >
                   {t.fastModeBtn}
                 </button>
@@ -252,7 +269,7 @@ export const FunCornerPage: React.FC<FunCornerPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setHintRiddles((p) => ({ ...p, [rd.id]: !p[rd.id] }))}
-                    className="btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white border border-[#CBBBA4] text-[#242124] font-bold text-xs cursor-pointer"
+                    className="btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl bg-white border border-[#CBBBA4] text-[#242124] font-bold text-xs cursor-pointer"
                   >
                     <Lightbulb className="w-3.5 h-3.5 text-[#945C00]" aria-hidden="true" />
                     {t.showHint}
@@ -267,7 +284,7 @@ export const FunCornerPage: React.FC<FunCornerPageProps> = ({
                         speakText(rd.answer, { accent, rate: 0.92, mood: 'celebrate' });
                       }
                     }}
-                    className="btn-press px-4 py-2 min-h-[40px] rounded-xl bg-[#5B41C7] text-white font-bold text-xs cursor-pointer"
+                    className="btn-press px-4 py-2 min-h-[44px] rounded-xl bg-[#5B41C7] text-white font-bold text-xs cursor-pointer"
                   >
                     {showAns ? t.hideAnswer : t.showAnswer}
                   </button>
@@ -298,7 +315,7 @@ export const FunCornerPage: React.FC<FunCornerPageProps> = ({
               <button
                 type="button"
                 onClick={() => speakText(`${fact.headline} ${fact.detail}`, { accent, rate: 0.92, mood: 'curious' })}
-                className="btn-press mt-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-[#147A58] text-white font-bold text-sm cursor-pointer"
+                className="btn-press mt-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#147A58] text-white font-bold text-sm cursor-pointer"
               >
                 <Volume2 className="w-4 h-4" aria-hidden="true" />
                 {t.readJokeBtn}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Bookmark, Check, Clock, Play, Volume2 } from 'lucide-react';
+import { ArrowLeft, Bookmark, Check, Clock, Play, Search, Volume2, X } from 'lucide-react';
 import { ArtIcon } from '../assets/svgArt';
 import { isFullSceneImage, WATERCOLOR_BY_ART_ID } from '../assets/watercolor';
 import type { UiStrings } from '../data/localization';
@@ -37,12 +37,26 @@ export const TopicsPage: React.FC<TopicsPageProps> = ({
   const topics = getTopicsByAge(ageGroup);
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [topicQuery, setTopicQuery] = useState('');
+  const [wordQuery, setWordQuery] = useState('');
 
   useEffect(() => {
     setSelectedTopicId(null);
+    setTopicQuery('');
+    setWordQuery('');
   }, [ageGroup]);
 
   const activeTopic = topics.find((tp) => tp.id === selectedTopicId) || null;
+  const normalizedTopicQuery = topicQuery.trim().toLowerCase();
+  const filteredTopics = topics.filter((topic) => {
+    if (!normalizedTopicQuery) return true;
+    return (
+      topic.title[lang].toLowerCase().includes(normalizedTopicQuery) ||
+      topic.title.en.toLowerCase().includes(normalizedTopicQuery) ||
+      topic.subtitle[lang].toLowerCase().includes(normalizedTopicQuery) ||
+      topic.items.some((i) => i.word.toLowerCase().includes(normalizedTopicQuery))
+    );
+  });
 
   const handleSpeak = (id: string, text: string, rate = 0.9) => {
     setSpeakingId(id);
@@ -56,12 +70,26 @@ export const TopicsPage: React.FC<TopicsPageProps> = ({
 
   if (activeTopic) {
     const ac = getAccent(activeTopic.accentIndex);
+    const normalizedWordQuery = wordQuery.trim().toLowerCase();
+    const visibleItems = activeTopic.items.filter((item) => {
+      if (!normalizedWordQuery) return true;
+      return (
+        item.word.toLowerCase().includes(normalizedWordQuery) ||
+        item.phonics.toLowerCase().includes(normalizedWordQuery) ||
+        item.example.toLowerCase().includes(normalizedWordQuery) ||
+        item.exampleTwo.toLowerCase().includes(normalizedWordQuery) ||
+        item.fact.toLowerCase().includes(normalizedWordQuery)
+      );
+    });
     return (
       <div className="max-w-[1440px] mx-auto px-4 md:px-8 py-8 md:py-10 space-y-6">
         <button
           type="button"
-          onClick={() => setSelectedTopicId(null)}
-          className="inline-flex items-center gap-1.5 text-sm font-bold text-[#534C52] hover:text-[#C63F2C] cursor-pointer"
+          onClick={() => {
+            setSelectedTopicId(null);
+            setWordQuery('');
+          }}
+          className="inline-flex items-center gap-1.5 min-h-[44px] px-2 -ml-2 rounded-xl text-sm font-bold text-[#534C52] hover:text-[#C63F2C] cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           {t.backToTopics}
@@ -94,8 +122,46 @@ export const TopicsPage: React.FC<TopicsPageProps> = ({
           </button>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[240px] max-w-md">
+            <Search
+              className="w-4 h-4 text-[#6B6369] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              role="searchbox"
+              value={wordQuery}
+              onChange={(e) => setWordQuery(e.target.value)}
+              placeholder={t.searchWordsPlaceholder}
+              aria-label={t.searchWordsPlaceholder}
+              className="w-full min-h-[44px] pl-10 pr-11 py-2 rounded-2xl border-2 border-[#E6DAC8] bg-white text-sm font-semibold text-[#242124] focus:outline-none focus:border-[#265EC4]"
+            />
+            {wordQuery && (
+              <button
+                type="button"
+                onClick={() => setWordQuery('')}
+                aria-label={t.clearBtn}
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 inline-flex items-center justify-center rounded-xl text-[#534C52] hover:text-[#242124] cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {normalizedWordQuery && (
+            <span className="text-xs font-bold text-[#534C52] tabular-nums">
+              {visibleItems.length} / {activeTopic.items.length}
+            </span>
+          )}
+        </div>
+
+        {visibleItems.length === 0 ? (
+          <div className="bg-white border-2 border-dashed border-[#CBBBA4] rounded-2xl p-6 text-center text-sm font-bold text-[#534C52]">
+            {t.noSearchResults}
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {activeTopic.items.map((item) => {
+          {visibleItems.map((item) => {
             const wAc = getAccent(item.accentIndex);
             const learned = learnedWordIds.includes(item.id);
             const saved = savedWordIds.includes(item.id);
@@ -154,7 +220,7 @@ export const TopicsPage: React.FC<TopicsPageProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSpeak(item.id, `${item.word}. ${item.example}`, 0.92)}
-                    className={`btn-press inline-flex items-center gap-1.5 px-4 py-2 min-h-[42px] rounded-xl text-white font-bold text-sm cursor-pointer ${
+                    className={`btn-press inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl text-white font-bold text-sm cursor-pointer ${
                       speakingId === item.id ? 'speaking-pulse' : ''
                     }`}
                     style={{ backgroundColor: wAc.main }}
@@ -164,17 +230,17 @@ export const TopicsPage: React.FC<TopicsPageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleSpeak(`${item.id}_slow`, item.example, 0.65)}
-                    className="btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl bg-[#FFFBF5] border border-[#CBBBA4] text-[#242124] font-bold text-sm cursor-pointer hover:bg-[#F8F1E6]"
+                    onClick={() => handleSpeak(`${item.id}_slow`, item.example, 0.8)}
+                    className="btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl bg-[#FFFBF5] border border-[#CBBBA4] text-[#242124] font-bold text-sm cursor-pointer hover:bg-[#F8F1E6]"
                   >
                     <Clock className="w-4 h-4 text-[#265EC4]" aria-hidden="true" />
-                    {t.listenSlow}
+                    {t.speedSlow}
                   </button>
                   <button
                     type="button"
                     onClick={() => onToggleLearned(item.id)}
                     aria-pressed={learned}
-                    className={`btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl border font-bold text-sm cursor-pointer ${
+                    className={`btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl border font-bold text-sm cursor-pointer ${
                       learned
                         ? 'bg-[#E5F6EF] border-[#147A58] text-[#0A4733]'
                         : 'bg-white border-[#CBBBA4] text-[#242124] hover:bg-[#F8F1E6]'
@@ -187,7 +253,7 @@ export const TopicsPage: React.FC<TopicsPageProps> = ({
                     type="button"
                     onClick={() => onToggleSaved(item.id)}
                     aria-pressed={saved}
-                    className={`btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl border font-bold text-sm cursor-pointer ml-auto ${
+                    className={`btn-press inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl border font-bold text-sm cursor-pointer ml-auto ${
                       saved
                         ? 'bg-[#FFF4D6] border-[#945C00] text-[#4A2E00]'
                         : 'bg-white border-[#CBBBA4] text-[#242124] hover:bg-[#F8F1E6]'
@@ -201,6 +267,7 @@ export const TopicsPage: React.FC<TopicsPageProps> = ({
             );
           })}
         </div>
+        )}
       </div>
     );
   }
@@ -217,10 +284,43 @@ export const TopicsPage: React.FC<TopicsPageProps> = ({
         <div className="text-sm font-bold text-[#147A58]">{t.uniqueGroupNote}</div>
       </div>
 
-      <AgeSwitcher ageGroup={ageGroup} lang={lang} onChange={onChangeAge} compact />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AgeSwitcher ageGroup={ageGroup} lang={lang} onChange={onChangeAge} compact />
 
+        <div className="relative flex-1 min-w-[240px] max-w-sm">
+          <Search
+            className="w-4 h-4 text-[#6B6369] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            role="searchbox"
+            value={topicQuery}
+            onChange={(e) => setTopicQuery(e.target.value)}
+            placeholder={t.searchTopicsPlaceholder}
+            aria-label={t.searchTopicsPlaceholder}
+            className="w-full min-h-[44px] pl-10 pr-11 py-2 rounded-2xl border-2 border-[#E6DAC8] bg-white text-sm font-semibold text-[#242124] focus:outline-none focus:border-[#265EC4]"
+          />
+          {topicQuery && (
+            <button
+              type="button"
+              onClick={() => setTopicQuery('')}
+              aria-label={t.clearBtn}
+              className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 inline-flex items-center justify-center rounded-xl text-[#534C52] hover:text-[#242124] cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {filteredTopics.length === 0 ? (
+        <div className="bg-white border-2 border-dashed border-[#CBBBA4] rounded-2xl p-6 text-center text-sm font-bold text-[#534C52]">
+          {t.noSearchResults}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {topics.map((topic) => {
+        {filteredTopics.map((topic) => {
           const ac = getAccent(topic.accentIndex);
           const doneCount = topic.items.filter((i) => learnedWordIds.includes(i.id)).length;
           const pct = Math.round((doneCount / topic.items.length) * 100);
@@ -266,6 +366,7 @@ export const TopicsPage: React.FC<TopicsPageProps> = ({
           );
         })}
       </div>
+      )}
     </div>
   );
 };
